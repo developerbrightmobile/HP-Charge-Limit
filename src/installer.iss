@@ -1,0 +1,84 @@
+; HP Charge Limit - Inno Setup script (Inno Setup 6.3+)
+
+#define MyAppName "HP Charge Limit"
+#define MyAppVersion "4.2"
+#define MyAppPublisher "HP Charge Limit"
+#define MyAppExeName "HP Charge Limit.exe"
+
+[Setup]
+AppId={{35C9AA2D-AF67-4473-9252-75FD8AE4FD8C}
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppVerName={#MyAppName} {#MyAppVersion}
+AppPublisher={#MyAppPublisher}
+VersionInfoVersion=4.2.0.0
+VersionInfoDescription=HP Charge Limit Setup
+VersionInfoProductName={#MyAppName}
+DefaultDirName={autopf}\{#MyAppName}
+DefaultGroupName={#MyAppName}
+DisableDirPage=no
+DisableProgramGroupPage=yes
+PrivilegesRequired=admin
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+OutputDir=..
+OutputBaseFilename=HP Charge Limit Setup {#MyAppVersion}
+SetupIconFile=app.ico
+UninstallDisplayIcon={app}\{#MyAppExeName}
+UninstallDisplayName={#MyAppName}
+Compression=lzma2/max
+SolidCompression=yes
+WizardStyle=modern
+
+[Languages]
+Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[Files]
+Source: "..\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "uninstall_cleanup.ps1"; DestDir: "{app}"; Flags: ignoreversion
+
+[Icons]
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\uninstall_cleanup.ps1"" ""{app}\{#MyAppExeName}"""; Flags: runhidden; RunOnceId: "StopAppAndResetCharge"
+
+[UninstallDelete]
+Type: files; Name: "{app}\settings.json"
+Type: dirifempty; Name: "{app}"
+
+[Code]
+function TaskExists(): Boolean;
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\schtasks.exe'), '/Query /TN "HP Charge Limit"', '', SW_HIDE,
+       ewWaitUntilTerminated, ResultCode);
+  Result := ResultCode = 0;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  ResultCode: Integer;
+  Target: String;
+begin
+  if CurStep = ssPostInstall then
+  begin
+    { If autostart was already enabled for another copy, repoint the task here. }
+    if TaskExists() then
+    begin
+      Target := '\"' + ExpandConstant('{app}\HP Charge Limit.exe') + '\" --minimized';
+      Exec(ExpandConstant('{sys}\schtasks.exe'),
+           '/Create /F /TN "HP Charge Limit" /SC ONLOGON /RL HIGHEST /TR "' + Target + '"',
+           '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    end;
+  end;
+end;

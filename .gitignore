@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.pyc
+
+# PyInstaller
+build/
+dist/
+*.spec
+
+# Личные настройки приложения
+settings.json
+
+# Скомпилированные сборки (распространяются через Releases)
+*.exe
