@@ -8,13 +8,13 @@ A Windows utility that limits laptop battery charge on HP laptops through the na
 
 - **Charge limit with hysteresis** — charging stops when the upper threshold is reached (BIOS Inhibit mode) and resumes when the charge drops below the lower one.
 - **Presets** — "Full charge" (100 %), "Balanced" (79/75 %), "Maximum health" (60/55 %), "Custom" (sliders: stop 50–95 %, resume 40 %…stop−2 %).
-- **Tray icon with live charge** — the icon shows the charge percentage as a ring and digits colored by status; tooltip like "79% · limit active". Closing the window minimizes the app to the tray and the limit keeps working; the "Quit" menu item releases the lock and restores normal charging.
+- **Tray icon with live charge** — the icon shows the charge percentage as a ring and large digits filling the slot; the ring is colored by status. Tooltip like "79% · limit active". Closing the window minimizes the app to the tray and the limit keeps working; the "Quit" menu item releases the lock and restores normal charging.
 - **Russian and English UI** — RU | EN switcher in the bottom-right corner; the choice is saved in `settings.json`.
 - **Run at Windows startup** — a Task Scheduler task with administrator rights, starts minimized to the tray.
 - **Details tab** — battery name and serial number, design and full charge capacity, current charge, wear, voltage, power, cycle count; 24-hour charge chart; "Windows battery report" (`powercfg /batteryreport`) and "Check for updates" buttons.
 - **History and graphs** — every 5 minutes the app appends charge, AC state, remaining and full charge capacity (FCC), power and voltage to `history.csv`. The History tab shows equivalent cycles and discharged energy, a 24-hour charge chart, a weekly wear chart and CSV export.
 - **Update check** — via GitHub Releases (API): a silent check on startup and a manual one from the Details tab or the tray menu; when a new version is available, offers to download the installer and run it.
-- **Calibration** — a step-by-step full-cycle wizard 100 % → 5–10 % → 100 % that tracks the date and number of calibrations; the app suggests calibration after a charge jump (≥ 4 p.p.) or when 90+ days have passed since the last calibration.
+- **Calibration** — a step-by-step full-cycle wizard 100 % → 5–10 % → 100 % that tracks the date and number of calibrations; the app suggests calibration after a charge jump (≥ 4 p.p.) or when 90+ days have passed since the last calibration. A "?" button opens a plain-language explanation of how it works.
 - Dark theme; Pillow rendering with 2× supersampling.
 
 ## Screenshots
@@ -27,7 +27,7 @@ A Windows utility that limits laptop battery charge on HP laptops through the na
 
 ## Installation
 
-1. Download `HP Charge Limit Setup 5.0.exe` from the [Releases](../../releases) page.
+1. Download `HP Charge Limit Setup 5.1.exe` from the [Releases](../../releases) page.
 2. Run the installer (administrator rights required) and optionally choose the install folder — the default is `C:\Program Files\HP Charge Limit`. The setup wizard is available in English and Russian.
 3. Done: the app appears in the Start menu (the "HP Charge Limit" group) and in Programs and Features. On the "Additional tasks" page you can tick "Create a desktop icon".
 
@@ -85,7 +85,7 @@ Building the installer (Inno Setup 6):
 iscc src\installer.iss
 ```
 
-The installer will appear in the repository root: `HP Charge Limit Setup 5.0.exe`.
+The installer will appear in the repository root: `HP Charge Limit Setup 5.1.exe`.
 
 ## Limitations
 

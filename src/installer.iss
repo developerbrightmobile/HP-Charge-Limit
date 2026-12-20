@@ -1,7 +1,7 @@
 ; HP Charge Limit - Inno Setup script (Inno Setup 6.3+)
 
 #define MyAppName "HP Charge Limit"
-#define MyAppVersion "5.0"
+#define MyAppVersion "5.1"
 #define MyAppPublisher "HP Charge Limit"
 #define MyAppExeName "HP Charge Limit.exe"
 
@@ -11,7 +11,7 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-VersionInfoVersion=5.0.0.0
+VersionInfoVersion=5.1.0.0
 VersionInfoDescription=HP Charge Limit Setup
 VersionInfoProductName={#MyAppName}
 DefaultDirName={autopf}\{#MyAppName}

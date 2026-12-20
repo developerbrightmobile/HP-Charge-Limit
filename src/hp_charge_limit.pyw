@@ -25,7 +25,7 @@ from tkinter import filedialog, messagebox
 from PIL import Image, ImageDraw, ImageFont, ImageTk
 
 APP_NAME = "HP Charge Limit"
-APP_VERSION = "5.0"
+APP_VERSION = "5.1"
 WINDOW_TITLE = APP_NAME + " — HP 255 G8"
 STOP_PCT = 79
 RESUME_PCT = 75
@@ -120,6 +120,7 @@ HIST_CHART1 = (76, 240, 580, 378)
 HIST_CHART2 = (76, 470, 580, 604)
 CAL_SWITCH_PCT = 10
 CAL_BTN = (40, 528, 580, 576)
+CAL_HELP = (556, 86, 15)  # cx, cy, r — кнопка «?» с описанием калибровки
 CAL_STEPS = (
     ("charge", "Полный заряд", "Full charge",
      "Зарядите батарею до 100%", "Charge the battery to 100%"),
@@ -172,6 +173,76 @@ def footer_default():
 def details_footer():
     return tr("Данные контроллера батареи · обновляются автоматически",
               "Battery controller data · updates automatically")
+
+
+def calib_help_title():
+    return tr("Как работает калибровка батареи", "How battery calibration works")
+
+
+def calib_help_sections():
+    return [
+        ("h", tr("Что такое калибровка", "What calibration is")),
+        ("p", tr(
+            "Внутри батареи есть маленький счётчик — контроллер. Он следит, сколько энергии осталось, "
+            "и показывает проценты. Иногда счётчик сбивается: например, пишет 40%, хотя на самом деле там 35%. "
+            "Тогда и лимит заряда может сработать не вовремя. Калибровка — это тренировка для счётчика: "
+            "он заново запоминает, где у батареи «полно», а где «пусто».",
+            "Inside the battery there is a tiny meter — the controller. It tracks how much energy is left and "
+            "shows the percentage. Sometimes the meter gets confused: it may say 40% when the real charge is 35%. "
+            "Then the charge limit can kick in at the wrong moment. Calibration is a workout for the meter: it "
+            "relearns where the battery is “full” and where it is “empty”.")),
+        ("h", tr("Как это работает", "How it works")),
+        ("p", tr(
+            "Нужно сделать один полный круг: зарядить до 100% → разрядить почти до нуля → снова зарядить "
+            "до 100%. В начале и в конце круга контроллер видит настоящие края батареи и заново понимает, "
+            "сколько энергии в неё помещается.",
+            "It takes one full round: charge to 100% → drain almost to zero → charge to 100% again. At the "
+            "start and at the end of the round the controller sees the real edges of the battery and relearns "
+            "how much energy actually fits inside.")),
+        ("h", tr("Три шага", "Three steps")),
+        ("p", tr("1. Полный заряд — подключите зарядку и дождитесь 100%.",
+                 "1. Full charge — plug in the charger and wait for 100%.")),
+        ("p", tr("2. Полная разрядка — отключите зарядку и дайте ноутбуку разрядиться до 5–10%.",
+                 "2. Full discharge — unplug the charger and let the laptop drain to 5–10%.")),
+        ("p", tr("3. Заряд до 100% — подключите зарядку и зарядите без перерывов.",
+                 "3. Charge to 100% — plug in the charger and charge without interruptions.")),
+        ("p", tr("Приложение само следит за зарядом и подсказывает, когда переходить к следующему шагу.",
+                 "The app watches the charge and tells you when to move on to the next step.")),
+        ("h", tr("Что важно знать", "Good to know")),
+        ("p", tr("• Калибровка занимает несколько часов, иногда почти целый день. На шаге разрядки ноутбук "
+                 "не должен засыпать.",
+                 "• Calibration takes several hours, sometimes almost a whole day. During the discharge step "
+                 "the laptop must not fall asleep.")),
+        ("p", tr("• На время калибровки лимит заряда отключается, а после неё снова включается.",
+                 "• The charge limit is turned off during calibration and comes back on afterwards.")),
+        ("p", tr("• Калибровка не лечит батарею: износ она не уменьшает, а только уточняет проценты.",
+                 "• Calibration does not heal the battery: it does not reduce wear, it only refines the percentages.")),
+        ("p", tr("• Запускайте её, когда приложение само предложило: после резкого скачка процента (например, "
+                 "78% → 82%) или если прошло больше 90 дней с прошлой калибровки.",
+                 "• Run it when the app suggests: after a sudden jump in percentage (for example 78% → 82%) or "
+                 "when more than 90 days have passed since the last calibration.")),
+        ("p", tr("• Не начинайте, если ноутбук срочно нужен: на шаге 2 его нельзя заряжать, а посередине лучше "
+                 "не выключать.",
+                 "• Don't start it when you need the laptop soon: it cannot be charged during step 2, and it's "
+                 "best not to switch it off halfway.")),
+    ]
+
+
+def wrap_text(ui, text, pt, bold, max_w):
+    font = ui.font(pt, bold)
+    limit = max_w * ui.k
+    lines = []
+    cur = ""
+    for word in text.split(" "):
+        cand = word if not cur else cur + " " + word
+        if cur and font.getlength(cand) > limit:
+            lines.append(cur)
+            cur = word
+        else:
+            cur = cand
+    if cur:
+        lines.append(cur)
+    return lines
 
 
 def _clamp(v, lo, hi):
@@ -1462,6 +1533,9 @@ class App:
                            "Calibration refines the charge controller readings."), 9, TEXT2, anchor="lm")
         L.text(40, 140, tr("Полный цикл: 100% → низкий заряд → 100% без прерываний.",
                            "Full cycle: 100% → low charge → 100% without interruptions."), 9, TEXT2, anchor="lm")
+        hx, hy, hr = CAL_HELP
+        L.circle(hx, hy, hr, fill="#1b2638", outline=ACCENT, width=1.5)
+        L.text(hx, hy, "?", 12, ACCENT, bold=True, anchor="mm")
 
         L.rrect(CX1, 188, CX2, 500, CARD_R, fill=CARD, outline=CARD_BORDER, width=1)
 
@@ -1796,14 +1870,15 @@ class App:
 
     @staticmethod
     def _make_tray_icon(pct, color):
-        S = 128
+        # Windows shows tray icons at 16–24 px; fill the whole slot so digits stay legible.
+        S = 256
         im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
         d = ImageDraw.Draw(im)
-        w = int(S * 0.13)
-        m = int(S * 0.07)
-        box = [m, m, S - m, S - m]
+        w = int(round(S * 0.10))
+        m = int(round(S * 0.012))
+        box = [m, m, S - 1 - m, S - 1 - m]
         ring_col = color if pct >= 0 else TEXT3
-        d.ellipse(box, fill="#14171d", outline=TRACK_BG, width=w)
+        d.ellipse(box, fill="#11151c", outline=TRACK_BG, width=w)
         if pct >= 0:
             frac = min(100, pct) / 100.0
             if frac >= 0.999:
@@ -1813,20 +1888,32 @@ class App:
             txt = str(int(pct))
         else:
             txt = "–"
-        size = int(S * (0.44 if len(txt) <= 2 else 0.33))
-        font = None
         fdir = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+        font = None
         for name in ("segoeuib.ttf", "arialbd.ttf"):
             p = os.path.join(fdir, name)
-            if os.path.exists(p):
-                try:
-                    font = ImageFont.truetype(p, size)
-                except Exception:
-                    font = None
+            if not os.path.exists(p):
+                continue
+            try:
+                max_w = S * 0.72
+                max_h = S * 0.46
+                size = int(S * 0.68) if len(txt) <= 2 else int(S * 0.48)
+                while size > 8:
+                    f = ImageFont.truetype(p, size)
+                    bb = d.textbbox((0, 0), txt, font=f)
+                    if bb[2] - bb[0] <= max_w and bb[3] - bb[1] <= max_h:
+                        font = f
+                        break
+                    size -= 2
+            except Exception:
+                font = None
+            if font is not None:
                 break
         if font is None:
             font = ImageFont.load_default()
-        d.text((S / 2.0, S / 2.0 + S * 0.01), txt, font=font, fill=TEXT, anchor="mm")
+        bb = d.textbbox((0, 0), txt, font=font)
+        tw, th = bb[2] - bb[0], bb[3] - bb[1]
+        d.text(((S - tw) / 2.0 - bb[0], (S - th) / 2.0 - bb[1]), txt, font=font, fill=TEXT)
         return im.resize((64, 64), Image.LANCZOS)
 
     def _init_tray(self):
@@ -2355,11 +2442,124 @@ class App:
         x1, y1, x2, y2 = CAL_BTN
         return x1 <= x <= x2 and y1 <= y <= y2
 
+    def _hit_cal_help(self, x, y):
+        cx, cy, r = CAL_HELP
+        return (x - cx) ** 2 + (y - cy) ** 2 <= (r + 4) ** 2
+
+    def _render_calib_help(self):
+        ui = self.ui
+        MW = W_L
+        pad = 34
+        inner_w = MW - 2 * pad
+        items = []
+        title_y = 30.0
+        y = title_y + 26.0 + 10.0
+        body_pt, head_pt = 9, 10
+        lh = body_pt * 4.0 / 3.0 * 1.45
+        for kind, text in calib_help_sections():
+            if kind == "h":
+                y += 7.0
+                items.append(("h", text, y))
+                y += 22.0
+            else:
+                lines = wrap_text(ui, text, body_pt, False, inner_w)
+                items.append(("p", lines, y))
+                y += len(lines) * lh + 4.0
+        bx1, bx2 = (MW - 180) / 2.0, (MW + 180) / 2.0
+        by1 = y + 12.0
+        by2 = by1 + 42.0
+        H = int(round(by2 + 26.0))
+        img = Image.new("RGB", (ui.bw, int(round(H * ui.k))), BG)
+        L = Layer(img, ui.k, ui)
+        L.rrect(12, 12, MW - 12, H - 12, 20, fill=CARD, outline=CARD_BORDER, width=1)
+        L.text(pad, title_y, calib_help_title(), 13, TEXT, bold=True, anchor="la")
+        for kind, content, iy in items:
+            if kind == "h":
+                L.text(pad, iy, content, head_pt, TEXT, bold=True, anchor="la")
+            else:
+                for j, ln in enumerate(content):
+                    L.text(pad, iy + j * lh, ln, body_pt, TEXT2, anchor="la")
+        L.rrect(bx1, by1, bx2, by2, 21, fill=ACCENT)
+        L.text(MW / 2.0, (by1 + by2) / 2.0, tr("Понятно", "Got it"), 10.5, "#ffffff", bold=True, anchor="mm")
+        out = img.resize((self.s(MW), self.s(H)), Image.BOX)
+        return out, H, (bx1, by1, bx2, by2)
+
+    def _open_calib_help(self):
+        try:
+            w = getattr(self, "_help_win", None)
+            if w is not None and w.winfo_exists():
+                w.lift()
+                w.focus_set()
+                return
+        except Exception:
+            self._help_win = None
+        out, H, (bx1, by1, bx2, by2) = self._render_calib_help()
+        width = self.s(W_L)
+        height = self.s(H)
+        top = tk.Toplevel(self.root)
+        top.withdraw()
+        top.title(calib_help_title())
+        top.configure(bg=BG)
+        top.resizable(False, False)
+        try:
+            top.iconbitmap(ICON_PATH)
+        except Exception:
+            pass
+        cv = tk.Canvas(top, width=width, height=height, bg=BG, highlightthickness=0, bd=0, cursor="")
+        cv.pack()
+        photo = ImageTk.PhotoImage(out)
+        cv.create_image(0, 0, anchor="nw", image=photo)
+        cv.photo = photo
+
+        def close(event=None):
+            try:
+                top.grab_release()
+            except Exception:
+                pass
+            self._help_win = None
+            try:
+                top.destroy()
+            except Exception:
+                pass
+
+        def on_move(ev):
+            x, y = ev.x / self.scale, ev.y / self.scale
+            inside = bx1 <= x <= bx2 and by1 <= y <= by2
+            cv.configure(cursor="hand2" if inside else "")
+
+        def on_click(ev):
+            x, y = ev.x / self.scale, ev.y / self.scale
+            if bx1 <= x <= bx2 and by1 <= y <= by2:
+                close()
+
+        cv.bind("<Button-1>", on_click)
+        cv.bind("<Motion>", on_move)
+        top.bind("<Escape>", close)
+        top.bind("<Return>", close)
+        top.protocol("WM_DELETE_WINDOW", close)
+        self.root.update_idletasks()
+        rx = self.root.winfo_rootx()
+        ry = self.root.winfo_rooty()
+        rw = self.root.winfo_width()
+        rh = self.root.winfo_height()
+        px = rx + max(0, (rw - width) // 2)
+        py = ry + max(0, (rh - height) // 2)
+        top.geometry("%dx%d+%d+%d" % (width, height, px, py))
+        top.transient(self.root)
+        top.deiconify()
+        top.lift()
+        try:
+            top.grab_set()
+        except Exception:
+            pass
+        top.focus_force()
+        self._help_win = top
+
     def on_motion_c(self, ev):
         x = ev.x / self.scale
         y = ev.y / self.scale
         cur = "hand2" if (self._hit_tab(x, y) >= 0 or self._hit_cal_btn(x, y)
-                          or self._hit_lang(x, y)) else ""
+                          or self._hit_cal_help(x, y) or self._hit_lang(x, y)) else ""
         self._set_cursor("_c_cursor", self.canvas_c, cur)
 
     def on_click_c(self, ev):
@@ -2372,6 +2572,9 @@ class App:
         lg = self._hit_lang(x, y)
         if lg:
             self._switch_lang(lg)
+            return
+        if self._hit_cal_help(x, y):
+            self._open_calib_help()
             return
         if self._hit_cal_btn(x, y):
             snap = self.engine.snapshot()
