@@ -8,7 +8,7 @@ A Windows utility that limits laptop battery charge on HP laptops through the na
 
 - **Charge limit with hysteresis** — charging stops when the upper threshold is reached (BIOS Inhibit mode) and resumes when the charge drops below the lower one.
 - **Presets** — "Full charge" (100 %), "Balanced" (79/75 %), "Maximum health" (60/55 %), "Custom" (sliders: stop 50–95 %, resume 40 %…stop−2 %).
-- **Tray icon with live charge** — the icon shows the charge percentage as large digits filling nearly the whole slot; the digit color reflects the status (green — limit active, yellow — charging, blue — full charge, gray — limit off). Tooltip like "79% · limit active". Closing the window minimizes the app to the tray and the limit keeps working; the "Quit" menu item releases the lock and restores normal charging.
+- **Tray icon with live charge** — a rounded badge in the status color with large dark digits: green — limit active, yellow — charging, blue — full charge, red — attention needed, light gray — on battery or limit off. The badge reads well on gray, dark and light taskbars. Tooltip like "79% · limit active". Closing the window minimizes the app to the tray and the limit keeps working; the "Quit" menu item releases the lock and restores normal charging.
 - **Russian and English UI** — RU | EN switcher in the bottom-right corner; the choice is saved in `settings.json`.
 - **Run at Windows startup** — a Task Scheduler task with administrator rights, starts minimized to the tray.
 - **Details tab** — battery name and serial number, design and full charge capacity, current charge, wear, voltage, power, cycle count; 24-hour charge chart; "Windows battery report" (`powercfg /batteryreport`) and "Check for updates" buttons.
@@ -27,7 +27,7 @@ A Windows utility that limits laptop battery charge on HP laptops through the na
 
 ## Installation
 
-1. Download `HP Charge Limit Setup 5.3.exe` from the [Releases](../../releases) page.
+1. Download `HP Charge Limit Setup 5.3.1.exe` from the [Releases](../../releases) page.
 2. Run the installer (administrator rights required) and optionally choose the install folder — the default is `C:\Program Files\HP Charge Limit`. The setup wizard is available in English and Russian.
 3. Done: the app appears in the Start menu (the "HP Charge Limit" group) and in Programs and Features. On the "Additional tasks" page you can tick "Create a desktop icon".
 
@@ -85,7 +85,7 @@ Building the installer (Inno Setup 6):
 iscc src\installer.iss
 ```
 
-The installer will appear in the repository root: `HP Charge Limit Setup 5.3.exe`.
+The installer will appear in the repository root: `HP Charge Limit Setup 5.3.1.exe`.
 
 ## Limitations
 

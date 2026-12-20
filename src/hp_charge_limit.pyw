@@ -25,7 +25,7 @@ from tkinter import filedialog, messagebox
 from PIL import Image, ImageDraw, ImageFont, ImageTk
 
 APP_NAME = "HP Charge Limit"
-APP_VERSION = "5.3"
+APP_VERSION = "5.3.1"
 WINDOW_TITLE = APP_NAME + " — HP 255 G8"
 STOP_PCT = 79
 RESUME_PCT = 75
@@ -1951,20 +1951,29 @@ class App:
 
     @staticmethod
     def _make_tray_icon(pct, color):
-        # Слот трея Windows — 16–24 px, поэтому цифры растянуты почти на всю иконку
-        # (высота ~0.7·S): узкий жирный шрифт Bahnschrift Bold Condensed и запасные.
+        # Слот трея 16–24 px: скруглённая плашка цвета статуса с тёмными цифрами.
+        # В отличие от чёрного диска, плашка не проваливается в серую/тёмную панель,
+        # а тёмные цифры дают контраст ≥ 6.8:1 на всех статусных цветах.
         S = 256
+        tint = "#cbd5e1" if color == TEXT3 else color
         im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
         d = ImageDraw.Draw(im)
-        d.ellipse([0, 0, S - 1, S - 1], fill="#11151c", outline=TRACK_BG, width=int(round(S * 0.028)))
+        pad = int(round(S * 0.025))
+        box = [pad, pad, S - pad, S - pad]
+        rad = int(round(S * 0.24))
+        d.rounded_rectangle(box, radius=rad, fill=tint)
+        try:
+            r, g, b = (int(tint[i:i + 2], 16) for i in (1, 3, 5))
+            edge = (int(r * 0.72), int(g * 0.72), int(b * 0.72), 255)
+            d.rounded_rectangle(box, radius=rad, outline=edge, width=max(2, int(round(S * 0.03))))
+        except Exception:
+            pass
         if pct >= 0:
             txt = str(int(pct))
-            fill = color
-            max_h = S * 0.70
+            max_h = S * 0.60
         else:
             txt = "–"
-            fill = TEXT3
-            max_h = S * 0.50
+            max_h = S * 0.42
         fdir = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
         font = None
         for fname, variation in (("bahnschrift.ttf", "Bold Condensed"), ("ARIALNB.TTF", None),
@@ -1979,7 +1988,7 @@ class App:
                     if variation:
                         f.set_variation_by_name(variation)
                     bb = d.textbbox((0, 0), txt, font=f)
-                    if bb[2] - bb[0] <= S * 0.94 and bb[3] - bb[1] <= max_h:
+                    if bb[2] - bb[0] <= S * 0.80 and bb[3] - bb[1] <= max_h:
                         font = f
                         break
                     size -= 2
@@ -1991,7 +2000,7 @@ class App:
             font = ImageFont.load_default()
         bb = d.textbbox((0, 0), txt, font=font)
         tw, th = bb[2] - bb[0], bb[3] - bb[1]
-        d.text(((S - tw) / 2.0 - bb[0], (S - th) / 2.0 - bb[1]), txt, font=font, fill=fill)
+        d.text(((S - tw) / 2.0 - bb[0], (S - th) / 2.0 - bb[1]), txt, font=font, fill="#0b1220")
         return im.resize((64, 64), Image.LANCZOS)
 
     def _init_tray(self):
