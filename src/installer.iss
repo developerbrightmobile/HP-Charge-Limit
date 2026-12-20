@@ -40,6 +40,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "..\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "uninstall_cleanup.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "preinstall_stop.ps1"; Flags: dontcopy
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
@@ -58,6 +59,20 @@ Type: files; Name: "{app}\history.csv"
 Type: dirifempty; Name: "{app}"
 
 [Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  { The app minimizes to tray on WM_CLOSE, so Restart Manager cannot close it.
+    Stop instances running from the install dir before files are replaced. }
+  Result := '';
+  ExtractTemporaryFile('preinstall_stop.ps1');
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+       '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\preinstall_stop.ps1') +
+       '" "' + ExpandConstant('{app}\HP Charge Limit.exe') + '"',
+       '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
 function TaskExists(): Boolean;
 var
   ResultCode: Integer;
