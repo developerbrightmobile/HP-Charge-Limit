@@ -1,8 +1,8 @@
+<p align="right"><b>RU</b> | <a href="README.en.md">EN</a></p>
+
 # HP Charge Limit
 
 Утилита для Windows, которая ограничивает заряд батареи ноутбуков HP через штатный WMI-интерфейс HP BIOS (`root\WMI` → `hpqBIntM`): останавливает заряд на заданном проценте и возобновляет его при снижении ниже второго порога. Помогает продлить срок службы аккумулятора, если ноутбук большую часть времени работает от сети.
-
-*EN: Windows utility that limits HP laptop battery charge via the HP WMI interface (`hpqBIntM`, command `0x2B`), with hysteresis, dynamic tray icon, RU/EN UI, battery history/graphs and update check via GitHub Releases.*
 
 ## Возможности
 
