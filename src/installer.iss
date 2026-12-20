@@ -1,7 +1,7 @@
 ; HP Charge Limit - Inno Setup script (Inno Setup 6.3+)
 
 #define MyAppName "HP Charge Limit"
-#define MyAppVersion "5.1"
+#define MyAppVersion "5.2"
 #define MyAppPublisher "HP Charge Limit"
 #define MyAppExeName "HP Charge Limit.exe"
 
@@ -11,7 +11,7 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-VersionInfoVersion=5.1.0.0
+VersionInfoVersion=5.2.0.0
 VersionInfoDescription=HP Charge Limit Setup
 VersionInfoProductName={#MyAppName}
 DefaultDirName={autopf}\{#MyAppName}
@@ -59,6 +59,37 @@ Type: files; Name: "{app}\history.csv"
 Type: dirifempty; Name: "{app}"
 
 [Code]
+function SetEnvironmentVariableW(lpName: string; lpValue: string): BOOL;
+  external 'SetEnvironmentVariableW@kernel32.dll stdcall';
+
+procedure ClearPyInstallerEnv();
+var
+  Dirty: Boolean;
+begin
+  { When the running app launches setup for auto-update, setup inherits the
+    app's PyInstaller onefile variables (_PYI_*). The new exe started at the end
+    of setup would take itself for a child of the old (already dead) process and
+    abort with "invalid originating onefile parent process". Clear them here so
+    that everything setup launches gets a clean environment. }
+  Dirty := (GetEnv('_PYI_APPLICATION_HOME_DIR') <> '') or
+           (GetEnv('_PYI_PARENT_PROCESS_LEVEL') <> '') or
+           (GetEnv('_PYI_ARCHIVE_FILE') <> '') or
+           (GetEnv('_PYI_SPLASH_IPC') <> '');
+  if not Dirty then
+    Exit;
+  SetEnvironmentVariableW('_PYI_APPLICATION_HOME_DIR', '');
+  SetEnvironmentVariableW('_PYI_PARENT_PROCESS_LEVEL', '');
+  SetEnvironmentVariableW('_PYI_ARCHIVE_FILE', '');
+  SetEnvironmentVariableW('_PYI_SPLASH_IPC', '');
+  SetEnvironmentVariableW('PYINSTALLER_RESET_ENVIRONMENT', '1');
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  ClearPyInstallerEnv();
+  Result := True;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;

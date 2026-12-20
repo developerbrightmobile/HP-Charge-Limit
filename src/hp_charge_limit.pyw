@@ -25,7 +25,7 @@ from tkinter import filedialog, messagebox
 from PIL import Image, ImageDraw, ImageFont, ImageTk
 
 APP_NAME = "HP Charge Limit"
-APP_VERSION = "5.1"
+APP_VERSION = "5.2"
 WINDOW_TITLE = APP_NAME + " — HP 255 G8"
 STOP_PCT = 79
 RESUME_PCT = 75
@@ -2061,6 +2061,10 @@ class App:
         except Exception:
             pass
         if launch:
+            # Убрать переменные PyInstaller (_PYI_*): иначе новый exe, запущенный
+            # установщиком, примет себя за дочерний процесс уже закрытого и не стартует.
+            for k in [k for k in os.environ if k.upper().startswith("_PYI_")]:
+                os.environ.pop(k, None)
             try:
                 subprocess.Popen([launch], cwd=os.path.dirname(launch) or None)
             except Exception:

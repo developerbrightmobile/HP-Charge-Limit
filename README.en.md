@@ -27,7 +27,7 @@ A Windows utility that limits laptop battery charge on HP laptops through the na
 
 ## Installation
 
-1. Download `HP Charge Limit Setup 5.1.exe` from the [Releases](../../releases) page.
+1. Download `HP Charge Limit Setup 5.2.exe` from the [Releases](../../releases) page.
 2. Run the installer (administrator rights required) and optionally choose the install folder — the default is `C:\Program Files\HP Charge Limit`. The setup wizard is available in English and Russian.
 3. Done: the app appears in the Start menu (the "HP Charge Limit" group) and in Programs and Features. On the "Additional tasks" page you can tick "Create a desktop icon".
 
@@ -85,7 +85,7 @@ Building the installer (Inno Setup 6):
 iscc src\installer.iss
 ```
 
-The installer will appear in the repository root: `HP Charge Limit Setup 5.1.exe`.
+The installer will appear in the repository root: `HP Charge Limit Setup 5.2.exe`.
 
 ## Limitations
 
