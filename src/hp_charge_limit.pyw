@@ -25,7 +25,7 @@ from tkinter import filedialog, messagebox
 from PIL import Image, ImageDraw, ImageFont, ImageTk
 
 APP_NAME = "HP Charge Limit"
-APP_VERSION = "5.2"
+APP_VERSION = "5.3"
 WINDOW_TITLE = APP_NAME + " — HP 255 G8"
 STOP_PCT = 79
 RESUME_PCT = 75
@@ -1052,6 +1052,87 @@ def find_setup_asset(info):
     return None
 
 
+# ---------- быстрые исправления (hotfix) без скачивания exe ----------
+# Патч-релиз (та же major.minor, напр. 5.3 → 5.3.1) может выложить исходник
+# hp_charge_limit.pyw вместо установки: он кладётся в %LOCALAPPDATA%\HP Charge Limit\hotfix
+# и при запуске выполняется вместо кода, встроенного в exe.
+
+def hotfix_paths():
+    base = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), APP_NAME, "hotfix")
+    return base, os.path.join(base, "hp_charge_limit.pyw"), os.path.join(base, "hotfix-error.log")
+
+
+def source_version(src):
+    m = re.search(r'^APP_VERSION\s*=\s*["\']([^"\']+)["\']', src or "", re.M)
+    return m.group(1) if m else ""
+
+
+def find_hotfix_asset(info):
+    for a in (info or {}).get("assets") or []:
+        if str(a.get("name") or "").lower().endswith((".pyw", ".py")):
+            return a
+    return None
+
+
+def is_patch_update(base, ver):
+    a, b = parse_version(base), parse_version(ver)
+    return b > a and b[:2] == a[:2]
+
+
+def drop_hotfix(py_path, log_path, err_text=""):
+    try:
+        if err_text:
+            with open(log_path, "w", encoding="utf-8") as f:
+                f.write(err_text)
+    except Exception:
+        pass
+    try:
+        os.remove(py_path)
+    except Exception:
+        pass
+
+
+def run_hotfix():
+    if not FROZEN:
+        return
+    _base, py_path, log_path = hotfix_paths()
+    try:
+        with open(py_path, "r", encoding="utf-8") as f:
+            src = f.read(1048576)
+    except Exception:
+        return
+    hver = source_version(src)
+    if not hver:
+        return
+    cur, hv = parse_version(APP_VERSION), parse_version(hver)
+    if hv <= cur:
+        try:
+            from_hotfix = os.path.abspath(__file__) == os.path.abspath(py_path)
+        except Exception:
+            from_hotfix = False
+        if hv < cur or (hv == cur and not from_hotfix):
+            drop_hotfix(py_path, log_path)
+        return
+    if hv[:2] != cur[:2]:
+        return
+    try:
+        code = compile(src, py_path, "exec")
+    except Exception:
+        import traceback
+        drop_hotfix(py_path, log_path, traceback.format_exc())
+        return
+    ns = {"__name__": "__main__", "__file__": py_path, "__package__": None, "__spec__": None, "__doc__": None}
+    try:
+        exec(code, ns)
+    except SystemExit:
+        raise
+    except BaseException:
+        import traceback
+        drop_hotfix(py_path, log_path, traceback.format_exc())
+        return
+    sys.exit(0)
+
+
 # ---------- история и статистика ----------
 
 def _num(v):
@@ -1870,38 +1951,35 @@ class App:
 
     @staticmethod
     def _make_tray_icon(pct, color):
-        # Windows shows tray icons at 16–24 px; fill the whole slot so digits stay legible.
+        # Слот трея Windows — 16–24 px, поэтому цифры растянуты почти на всю иконку
+        # (высота ~0.7·S): узкий жирный шрифт Bahnschrift Bold Condensed и запасные.
         S = 256
         im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
         d = ImageDraw.Draw(im)
-        w = int(round(S * 0.10))
-        m = int(round(S * 0.012))
-        box = [m, m, S - 1 - m, S - 1 - m]
-        ring_col = color if pct >= 0 else TEXT3
-        d.ellipse(box, fill="#11151c", outline=TRACK_BG, width=w)
+        d.ellipse([0, 0, S - 1, S - 1], fill="#11151c", outline=TRACK_BG, width=int(round(S * 0.028)))
         if pct >= 0:
-            frac = min(100, pct) / 100.0
-            if frac >= 0.999:
-                d.ellipse(box, outline=ring_col, width=w)
-            elif frac > 0.01:
-                d.arc(box, start=-90, end=-90 + 360 * frac, fill=ring_col, width=w)
             txt = str(int(pct))
+            fill = color
+            max_h = S * 0.70
         else:
             txt = "–"
+            fill = TEXT3
+            max_h = S * 0.50
         fdir = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
         font = None
-        for name in ("segoeuib.ttf", "arialbd.ttf"):
-            p = os.path.join(fdir, name)
+        for fname, variation in (("bahnschrift.ttf", "Bold Condensed"), ("ARIALNB.TTF", None),
+                                 ("impact.ttf", None), ("segoeuib.ttf", None), ("arialbd.ttf", None)):
+            p = os.path.join(fdir, fname)
             if not os.path.exists(p):
                 continue
             try:
-                max_w = S * 0.72
-                max_h = S * 0.46
-                size = int(S * 0.68) if len(txt) <= 2 else int(S * 0.48)
+                size = S
                 while size > 8:
                     f = ImageFont.truetype(p, size)
+                    if variation:
+                        f.set_variation_by_name(variation)
                     bb = d.textbbox((0, 0), txt, font=f)
-                    if bb[2] - bb[0] <= max_w and bb[3] - bb[1] <= max_h:
+                    if bb[2] - bb[0] <= S * 0.94 and bb[3] - bb[1] <= max_h:
                         font = f
                         break
                     size -= 2
@@ -1913,7 +1991,7 @@ class App:
             font = ImageFont.load_default()
         bb = d.textbbox((0, 0), txt, font=font)
         tw, th = bb[2] - bb[0], bb[3] - bb[1]
-        d.text(((S - tw) / 2.0 - bb[0], (S - th) / 2.0 - bb[1]), txt, font=font, fill=TEXT)
+        d.text(((S - tw) / 2.0 - bb[0], (S - th) / 2.0 - bb[1]), txt, font=font, fill=fill)
         return im.resize((64, 64), Image.LANCZOS)
 
     def _init_tray(self):
@@ -2030,7 +2108,7 @@ class App:
         else:
             self.quit_app()
 
-    def quit_app(self, launch=None):
+    def quit_app(self, launch=None, restart=False):
         if self.closing:
             return
         self.closing = True
@@ -2065,6 +2143,9 @@ class App:
             # установщиком, примет себя за дочерний процесс уже закрытого и не стартует.
             for k in [k for k in os.environ if k.upper().startswith("_PYI_")]:
                 os.environ.pop(k, None)
+            if restart:
+                # Освободить мьютекс до старта нового экземпляра, иначе он решит, что приложение уже запущено.
+                release_single_instance()
             try:
                 subprocess.Popen([launch], cwd=os.path.dirname(launch) or None)
             except Exception:
@@ -2167,6 +2248,16 @@ class App:
                                        "You are running the latest version — %s.") % APP_VERSION,
                                     parent=self.root)
             return
+        hot = find_hotfix_asset(info)
+        if hot is not None and is_patch_update(APP_VERSION, ver):
+            if messagebox.askyesno(APP_NAME,
+                                   tr("Доступно исправление %s (установлена %s).\n\n"
+                                      "Скачать без установки? Исправление маленькое (~120 КБ) и применяется сразу.",
+                                      "Fix %s is available (current: %s).\n\n"
+                                      "Download without installing? The fix is small (~120 KB) and is applied right away.")
+                                   % (ver, APP_VERSION), parent=self.root):
+                self._download_hotfix(hot, ver)
+            return
         asset = find_setup_asset(info)
         if asset is None:
             if messagebox.askyesno(APP_NAME,
@@ -2242,6 +2333,59 @@ class App:
                                   "Update %s has been downloaded.\n\nClose the app and start the installer?")
                                % ver, parent=self.root):
             self.quit_app(launch=dest)
+
+    def _download_hotfix(self, asset, ver):
+        url = asset["url"]
+        total = int(asset.get("size") or 0)
+
+        def work():
+            import urllib.request
+            ok, msg = False, ""
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "HP-Charge-Limit/%s" % APP_VERSION})
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    raw = r.read(1048577)
+                if len(raw) > 1048576:
+                    raise RuntimeError(tr("файл исправления слишком большой", "the fix file is too large"))
+                if total > 0 and len(raw) < total:
+                    raise RuntimeError(tr("файл загружен не полностью", "incomplete download"))
+                text = raw.decode("utf-8")
+                if len(text) < 20000 or "def main(" not in text:
+                    raise RuntimeError(tr("файл исправления повреждён", "the fix file is corrupted"))
+                if parse_version(source_version(text)) != parse_version(ver):
+                    raise RuntimeError(tr("версия исправления не совпадает с релизом",
+                                          "the fix version does not match the release"))
+                compile(text, "hp_charge_limit.pyw", "exec")
+                base, py_path, _log = hotfix_paths()
+                os.makedirs(base, exist_ok=True)
+                tmp = py_path + ".tmp"
+                with open(tmp, "w", encoding="utf-8", newline="") as f:
+                    f.write(text)
+                os.replace(tmp, py_path)
+                ok = True
+            except Exception as e:
+                msg = str(e) or e.__class__.__name__
+            try:
+                self.root.after(0, lambda: self._hotfix_downloaded(ok, msg, ver))
+            except Exception:
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def _hotfix_downloaded(self, ok, err, ver):
+        if self.closing:
+            return
+        if not ok:
+            messagebox.showerror(APP_NAME, tr("Не удалось загрузить исправление.\n%s",
+                                              "Could not download the fix.\n%s") % err,
+                                 parent=self.root)
+            return
+        if messagebox.askyesno(APP_NAME,
+                               tr("Исправление %s загружено.\n\nПерезапустить приложение, чтобы применить его сейчас?\n"
+                                  "При ответе «Нет» оно применится при следующем запуске.",
+                                  "Fix %s has been downloaded.\n\nRestart the app to apply it now?\n"
+                                  "If you choose No, it will be applied on the next start.") % ver,
+                               parent=self.root):
+            self.quit_app(launch=sys.executable, restart=True)
 
     def _notify_calib(self, prev, stage):
         if prev == "charge" and stage == "discharge":
@@ -2852,4 +2996,5 @@ def main():
 
 
 if __name__ == "__main__":
+    run_hotfix()
     main()

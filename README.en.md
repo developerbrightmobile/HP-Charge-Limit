@@ -8,12 +8,12 @@ A Windows utility that limits laptop battery charge on HP laptops through the na
 
 - **Charge limit with hysteresis** — charging stops when the upper threshold is reached (BIOS Inhibit mode) and resumes when the charge drops below the lower one.
 - **Presets** — "Full charge" (100 %), "Balanced" (79/75 %), "Maximum health" (60/55 %), "Custom" (sliders: stop 50–95 %, resume 40 %…stop−2 %).
-- **Tray icon with live charge** — the icon shows the charge percentage as a ring and large digits filling the slot; the ring is colored by status. Tooltip like "79% · limit active". Closing the window minimizes the app to the tray and the limit keeps working; the "Quit" menu item releases the lock and restores normal charging.
+- **Tray icon with live charge** — the icon shows the charge percentage as large digits filling nearly the whole slot; the digit color reflects the status (green — limit active, yellow — charging, blue — full charge, gray — limit off). Tooltip like "79% · limit active". Closing the window minimizes the app to the tray and the limit keeps working; the "Quit" menu item releases the lock and restores normal charging.
 - **Russian and English UI** — RU | EN switcher in the bottom-right corner; the choice is saved in `settings.json`.
 - **Run at Windows startup** — a Task Scheduler task with administrator rights, starts minimized to the tray.
 - **Details tab** — battery name and serial number, design and full charge capacity, current charge, wear, voltage, power, cycle count; 24-hour charge chart; "Windows battery report" (`powercfg /batteryreport`) and "Check for updates" buttons.
 - **History and graphs** — every 5 minutes the app appends charge, AC state, remaining and full charge capacity (FCC), power and voltage to `history.csv`. The History tab shows equivalent cycles and discharged energy, a 24-hour charge chart, a weekly wear chart and CSV export.
-- **Update check** — via GitHub Releases (API): a silent check on startup and a manual one from the Details tab or the tray menu; when a new version is available, offers to download the installer and run it.
+- **Update check** — via GitHub Releases (API): a silent check on startup and a manual one from the Details tab or the tray menu; when a new version is available, offers to download the installer and run it, while small fixes (e.g. 5.3 → 5.3.1) are installed without downloading the exe — only the updated source (~120 KB) is fetched and applied on restart.
 - **Calibration** — a step-by-step full-cycle wizard 100 % → 5–10 % → 100 % that tracks the date and number of calibrations; the app suggests calibration after a charge jump (≥ 4 p.p.) or when 90+ days have passed since the last calibration. A "?" button opens a plain-language explanation of how it works.
 - Dark theme; Pillow rendering with 2× supersampling.
 
@@ -27,7 +27,7 @@ A Windows utility that limits laptop battery charge on HP laptops through the na
 
 ## Installation
 
-1. Download `HP Charge Limit Setup 5.2.exe` from the [Releases](../../releases) page.
+1. Download `HP Charge Limit Setup 5.3.exe` from the [Releases](../../releases) page.
 2. Run the installer (administrator rights required) and optionally choose the install folder — the default is `C:\Program Files\HP Charge Limit`. The setup wizard is available in English and Russian.
 3. Done: the app appears in the Start menu (the "HP Charge Limit" group) and in Programs and Features. On the "Additional tasks" page you can tick "Create a desktop icon".
 
@@ -52,7 +52,7 @@ The background `Engine` thread reads the charge percentage every 0.6 s (`root\WM
 
 **History.** Every 5 minutes `Engine` writes a row to `history.csv` (next to the exe): time, percentage, AC power, remaining capacity, FCC, design capacity, power (positive — charging, negative — discharging) and voltage. Equivalent cycles are the total discharged energy (the integral of power over the intervals between samples) divided by the average FCC. Weekly wear is `(1 − FCC of the week / design capacity)`, grouped by ISO Mondays. Data accumulates only while the app is running.
 
-**Updates.** A request to `https://api.github.com/repos/developerbrightmobile/HP-Charge-Limit/releases/latest`; versions are compared as numeric tuples. The installer is looked up among the release assets by "Setup" in the name and the `.exe` extension, downloaded to a temporary folder with progress shown in the tray tooltip, after which the app closes and launches it.
+**Updates.** A request to `https://api.github.com/repos/developerbrightmobile/HP-Charge-Limit/releases/latest`; versions are compared as numeric tuples. If the release is a patch for the current version (same major.minor, e.g. 5.3 → 5.3.1) and provides a `.pyw` source asset, the app offers to download just that file (~120 KB): it is validated (size, syntax, version match) and saved to `%LOCALAPPDATA%\HP Charge Limit\hotfix\hp_charge_limit.pyw`, and on restart (or the next launch) the exe runs this updated source instead of the built-in one. If the fix fails to start, it is removed, the error is written to `hotfix-error.log` next to it, and the app starts on the built-in code. For new features and major versions the installer is downloaded: it is looked up among the release assets by "Setup" in the name and the `.exe` extension, downloaded to a temporary folder with progress shown in the tray tooltip, after which the app closes and launches it.
 
 WMI calls are performed by the PowerShell script `src/wmi_worker.ps1`, launched by the app.
 
@@ -85,7 +85,7 @@ Building the installer (Inno Setup 6):
 iscc src\installer.iss
 ```
 
-The installer will appear in the repository root: `HP Charge Limit Setup 5.2.exe`.
+The installer will appear in the repository root: `HP Charge Limit Setup 5.3.exe`.
 
 ## Limitations
 
