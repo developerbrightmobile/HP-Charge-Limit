@@ -5,22 +5,27 @@ r"""HP Charge Limit — лимит заряда батареи для HP 255 G8.
 команда 0x2B -> GBCC/SBCC). Трей, фоновая работа, настраиваемые пороги.
 """
 
+import csv
 import ctypes
 import json
 import os
 import queue
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import tkinter as tk
-from datetime import datetime
-from tkinter import messagebox
+import webbrowser
+from datetime import datetime, timedelta
+from tkinter import filedialog, messagebox
 
 from PIL import Image, ImageDraw, ImageFont, ImageTk
 
 APP_NAME = "HP Charge Limit"
+APP_VERSION = "5.0"
 WINDOW_TITLE = APP_NAME + " — HP 255 G8"
 STOP_PCT = 79
 RESUME_PCT = 75
@@ -31,7 +36,27 @@ PRESETS = {"balanced": (79, 75), "max": (60, 55)}
 CREATE_NO_WINDOW = 0x08000000
 TASK_NAME = "HP Charge Limit"
 MUTEX_NAME = "Local\\HP_ChargeLimit_SingleInstance"
-FOOTER_DEFAULT = "Выход через меню в трее отключает лимит и включает обычный заряд"
+UPDATE_API = "https://api.github.com/repos/developerbrightmobile/HP-Charge-Limit/releases/latest"
+UPDATE_PAGE = "https://github.com/developerbrightmobile/HP-Charge-Limit/releases/latest"
+HISTORY_COLS = ("time", "pct", "ac", "remain_mwh", "fcc_mwh", "design_mwh", "power_mw", "voltage_mv")
+HIST_INTERVAL = 300.0
+HIST_GAP_MAX = 3600.0
+
+_LANG = "ru"
+
+
+def set_lang(lang):
+    global _LANG
+    _LANG = "en" if lang == "en" else "ru"
+
+
+def tr(ru, en):
+    return en if _LANG == "en" else ru
+
+
+def dec(v, fmt="%.1f"):
+    s = fmt % v
+    return s.replace(".", ",") if _LANG != "en" else s
 
 FROZEN = bool(getattr(sys, "frozen", False))
 if FROZEN:
@@ -43,6 +68,7 @@ else:
 WORKER_PATH = os.path.join(RES_DIR, "wmi_worker.ps1")
 ICON_PATH = os.path.join(RES_DIR, "app.ico")
 CONFIG_PATH = os.path.join(APP_DIR, "settings.json")
+HISTORY_PATH = os.path.join(APP_DIR, "history.csv")
 
 BG = "#0a0b0e"
 CARD = "#16181d"
@@ -79,15 +105,28 @@ SL_MIN, SL_MAX = 40, 95
 SL_AXIS = (40, 50, 60, 70, 80, 90, 95)
 
 TAB_X1, TAB_Y1, TAB_X2, TAB_Y2 = 246, 13, 596, 47
-TAB_LABELS = ("Заряд", "Детали", "Калибровка")
-REPORT_BTN = (190, 650, 430, 684)
-DETAILS_FOOTER = "Данные контроллера батареи · обновляются автоматически"
+TAB_LABELS = (
+    ("Заряд", "Charge"),
+    ("Детали", "Details"),
+    ("Калибровка", "Calibration"),
+    ("История", "History"),
+)
+REPORT_BTN = (40, 650, 300, 684)
+UPDATE_BTN = (310, 650, 580, 684)
+DET_ROWS_Y0, DET_ROWS_STEP = 256, 24
+DET_CHART = (66, 536, 580, 618)
+HIST_EXPORT_BTN = (444, 98, 580, 136)
+HIST_CHART1 = (76, 240, 580, 378)
+HIST_CHART2 = (76, 470, 580, 604)
 CAL_SWITCH_PCT = 10
 CAL_BTN = (40, 528, 580, 576)
 CAL_STEPS = (
-    ("charge", "Полный заряд", "Зарядите батарею до 100%"),
-    ("discharge", "Полная разрядка", "Отключите зарядку и разряжайте до 5–10%"),
-    ("recharge", "Заряд до 100%", "Подключите зарядку и зарядите без прерываний"),
+    ("charge", "Полный заряд", "Full charge",
+     "Зарядите батарею до 100%", "Charge the battery to 100%"),
+    ("discharge", "Полная разрядка", "Full discharge",
+     "Отключите зарядку и разряжайте до 5–10%", "Unplug the charger and discharge to 5–10%"),
+    ("recharge", "Заряд до 100%", "Charge to 100%",
+     "Подключите зарядку и зарядите без прерываний", "Plug in the charger and charge without interruptions"),
 )
 CAL_STAGES = ("charge", "discharge", "recharge")
 CAL_JUMP_PCT = 4
@@ -96,25 +135,43 @@ CALIB_DUE_DAYS = 90
 DETAILS_FG_SEC = 2.0
 DETAILS_BG_SEC = 15.0
 DETAIL_ROWS = (
-    ("name", "Название"),
-    ("design", "Заявленная ёмкость"),
-    ("full", "Максимальный заряд"),
-    ("remain", "Текущий заряд"),
-    ("wear", "Износ батареи"),
-    ("voltage", "Напряжение"),
-    ("power", "Мощность заряда/разряда"),
-    ("cycles", "Всего циклов разряда"),
-    ("serial", "Серийный номер"),
-    ("cal_date", "Дата последней калибровки"),
-    ("cal_count", "Калибровок выполнено"),
+    ("name", "Название", "Name"),
+    ("design", "Заявленная ёмкость", "Design capacity"),
+    ("full", "Максимальный заряд", "Full charge capacity"),
+    ("remain", "Текущий заряд", "Current charge"),
+    ("wear", "Износ батареи", "Battery wear"),
+    ("voltage", "Напряжение", "Voltage"),
+    ("power", "Мощность заряда/разряда", "Charge/discharge power"),
+    ("cycles", "Всего циклов разряда", "Battery cycle count"),
+    ("serial", "Серийный номер", "Serial number"),
+    ("cal_date", "Дата последней калибровки", "Last calibration date"),
+    ("cal_count", "Калибровок выполнено", "Calibrations done"),
 )
 
-ROWS = [
-    ("Полный заряд", "Без ограничения · зарядка до 100%"),
-    ("Сбалансированный", "Остановка на 79% · возобновление ниже 75%"),
-    ("Максимум здоровья", "Остановка на 60% · возобновление ниже 55%"),
-    ("Свои настройки", ""),
-]
+ROWS = (
+    ("Полный заряд", "Full charge", "Без ограничения · зарядка до 100%", "No limit · charges to 100%"),
+    ("Сбалансированный", "Balanced", "Остановка на 79% · возобновление ниже 75%", "Stops at 79% · resumes below 75%"),
+    ("Максимум здоровья", "Maximum health", "Остановка на 60% · возобновление ниже 55%", "Stops at 60% · resumes below 55%"),
+    ("Свои настройки", "Custom", "", ""),
+)
+
+
+def tab_labels():
+    return [tr(ru, en) for ru, en in TAB_LABELS]
+
+
+def detail_rows():
+    return [(k, tr(ru, en)) for k, ru, en in DETAIL_ROWS]
+
+
+def footer_default():
+    return tr("Выход через меню в трее отключает лимит и включает обычный заряд",
+              "Quit from the tray menu turns the limit off and restores normal charging")
+
+
+def details_footer():
+    return tr("Данные контроллера батареи · обновляются автоматически",
+              "Battery controller data · updates automatically")
 
 
 def _clamp(v, lo, hi):
@@ -339,6 +396,7 @@ class Engine(threading.Thread):
         self.calib_count = cfg["calib_count"]
         self.calib_jump = cfg["calib_jump"]
         self.first_run = cfg["first_run"]
+        self.lang = cfg["lang"]
         self.pct = -1
         self.ac = False
         self.life = None
@@ -347,6 +405,7 @@ class Engine(threading.Thread):
         self.details = None
         self._want_details = False
         self._last_details = 0.0
+        self._last_hist = 0.0
         self._force_auto = True
         self._cfg_gen = 0
         self._last_get = 0.0
@@ -410,10 +469,13 @@ class Engine(threading.Thread):
                 datetime.strptime(first_run, "%d.%m.%Y")
             except Exception:
                 first_run = ""
+        lang = data.get("lang", "ru")
+        if lang not in ("ru", "en"):
+            lang = "ru"
         return {"limit": limit, "preset": preset, "stop": stop, "resume": resume,
                 "minimize_to_tray": bool(data.get("minimize_to_tray", True)),
                 "calib": calib, "calib_last": calib_last, "calib_count": calib_count,
-                "calib_jump": calib_jump, "first_run": first_run}
+                "calib_jump": calib_jump, "first_run": first_run, "lang": lang}
 
     def _save(self):
         try:
@@ -425,9 +487,16 @@ class Engine(threading.Thread):
                            "calib_last": self.calib_last,
                            "calib_count": int(self.calib_count),
                            "calib_jump": (dict(self.calib_jump) if self.calib_jump is not None else None),
-                           "first_run": self.first_run}, f)
+                           "first_run": self.first_run,
+                           "lang": self.lang}, f)
         except Exception:
             pass
+
+    def set_lang_cfg(self, lang):
+        with self._lock:
+            if lang in ("ru", "en") and lang != self.lang:
+                self.lang = lang
+                self._save()
 
     def apply(self, limit=None, preset=None, stop=None, resume=None, minimize_to_tray=None):
         with self._lock:
@@ -479,7 +548,7 @@ class Engine(threading.Thread):
                     "calib": (dict(self.calib) if self.calib is not None else None),
                     "calib_last": self.calib_last, "calib_count": self.calib_count,
                     "calib_jump": (dict(self.calib_jump) if self.calib_jump is not None else None),
-                    "first_run": self.first_run,
+                    "first_run": self.first_run, "lang": self.lang,
                     "fw": self.fw, "error": self.error,
                     "details": (dict(self.details) if self.details is not None else None)}
 
@@ -489,6 +558,37 @@ class Engine(threading.Thread):
             if on:
                 self._last_details = 0.0
         self._wake.set()
+
+    def _log_history(self, pct, ac, d):
+        try:
+            full = d.get("full")
+            design = d.get("design")
+            if not full or int(full) <= 0 or pct < 0:
+                return
+            cr = d.get("charge_rate") or 0
+            dr = d.get("discharge_rate") or 0
+            if d.get("charging") and cr > 0:
+                power = int(cr)
+            elif dr > 0:
+                power = -int(dr)
+            elif d.get("charging") or d.get("discharging"):
+                power = ""
+            else:
+                power = 0
+            remain = d.get("remain")
+            voltage = d.get("voltage")
+            row = [datetime.now().strftime("%Y-%m-%d %H:%M:%S"), int(pct), 1 if ac else 0,
+                   int(remain) if remain and remain > 0 else "",
+                   int(full), int(design) if design and design > 0 else "",
+                   power, int(voltage) if voltage and voltage > 0 else ""]
+            need_header = (not os.path.exists(HISTORY_PATH)) or os.path.getsize(HISTORY_PATH) == 0
+            with open(HISTORY_PATH, "a", encoding="utf-8", newline="") as f:
+                w = csv.writer(f)
+                if need_header:
+                    w.writerow(HISTORY_COLS)
+                w.writerow(row)
+        except Exception:
+            pass
 
     def stop(self):
         self._running = False
@@ -550,6 +650,9 @@ class Engine(threading.Thread):
                 d = self.bridge.get_details()
                 with self._lock:
                     self.details = d
+                if now - self._last_hist >= HIST_INTERVAL:
+                    self._last_hist = now
+                    self._log_history(pct, ac, d)
             except WmiBridgeError:
                 with self._lock:
                     if self.details is None:
@@ -640,16 +743,16 @@ def set_autostart(enable):
     try:
         if enable:
             if FROZEN:
-                tr = '"%s" --minimized' % sys.executable
+                tr_cmd = '"%s" --minimized' % sys.executable
             else:
                 exe = sys.executable
                 pyw = os.path.join(os.path.dirname(exe), "pythonw.exe")
                 if os.path.exists(pyw):
                     exe = pyw
                 script = os.path.join(APP_DIR, "hp_charge_limit.pyw")
-                tr = '"%s" "%s" --minimized' % (exe, script)
+                tr_cmd = '"%s" "%s" --minimized' % (exe, script)
             r = subprocess.run(["schtasks", "/Create", "/F", "/TN", TASK_NAME,
-                                "/SC", "ONLOGON", "/RL", "HIGHEST", "/TR", tr],
+                                "/SC", "ONLOGON", "/RL", "HIGHEST", "/TR", tr_cmd],
                                capture_output=True, creationflags=CREATE_NO_WINDOW)
         else:
             r = subprocess.run(["schtasks", "/Delete", "/F", "/TN", TASK_NAME],
@@ -672,20 +775,22 @@ def status_view(snap):
         stage = calib.get("stage")
         p = max(pct, 0)
         if stage == "charge":
-            main = "Калибровка: заряд до 100%"
-            sub = ("Заряжается · сейчас %d%%" % p) if ac else "Подключите зарядное устройство · %d%%" % p
+            main = tr("Калибровка: заряд до 100%", "Calibration: charge to 100%")
+            sub = (tr("Заряжается · сейчас %d%%", "Charging · now %d%%") % p) if ac else \
+                  (tr("Подключите зарядное устройство · %d%%", "Connect the charger · %d%%") % p)
             color = WARN
         elif stage == "discharge":
             if ac:
-                main = "Калибровка: отключите зарядку"
-                sub = "Разряжайте батарею до 5–10%"
+                main = tr("Калибровка: отключите зарядку", "Calibration: unplug the charger")
+                sub = tr("Разряжайте батарею до 5–10%", "Discharge the battery to 5–10%")
             else:
-                main = "Калибровка: разрядка · %d%%" % p
-                sub = "Дождитесь 5–10% (можно до выключения)"
+                main = tr("Калибровка: разрядка · %d%%", "Calibration: discharging · %d%%") % p
+                sub = tr("Дождитесь 5–10% (можно до выключения)", "Wait for 5–10% (can let it shut down)")
             color = WARN
         else:
-            main = "Калибровка: заряд до 100%"
-            sub = ("Заряжается · сейчас %d%% · не отключайте" % p) if ac else "Подключите зарядное устройство"
+            main = tr("Калибровка: заряд до 100%", "Calibration: charge to 100%")
+            sub = (tr("Заряжается · сейчас %d%% · не отключайте", "Charging · now %d%% · do not unplug") % p) if ac else \
+                  tr("Подключите зарядное устройство", "Connect the charger")
             color = WARN if ac else DANGER
         sub_color = TEXT2
         if error:
@@ -695,36 +800,54 @@ def status_view(snap):
     if limit:
         if ac:
             if fw_is_inhibit(fw):
-                main = "Заряд остановлен на %d%%" % max(pct, 0)
-                sub = "Лимит %d%% активен · возобновление ниже %d%%" % (stop, resume)
+                main = tr("Заряд остановлен на %d%%", "Charging stopped at %d%%") % max(pct, 0)
+                sub = tr("Лимит %d%% активен · возобновление ниже %d%%",
+                         "Limit %d%% active · resumes below %d%%") % (stop, resume)
                 color = GOOD
             else:
-                main = "Зарядка до %d%%…" % stop
-                sub = "Остановится на %d%%, возобновится ниже %d%%" % (stop, resume)
+                main = tr("Зарядка до %d%%…", "Charging to %d%%…") % stop
+                sub = tr("Остановится на %d%%, возобновится ниже %d%%",
+                         "Stops at %d%%, resumes below %d%%") % (stop, resume)
                 color = WARN
         else:
-            main = "Работа от батареи"
-            sub = "Лимит %d%% сработает при подключении к сети" % stop
+            main = tr("Работа от батареи", "Running on battery")
+            sub = tr("Лимит %d%% сработает при подключении к сети",
+                     "Limit %d%% will apply when connected to AC") % stop
             color = TEXT3
     else:
         if ac:
             if pct >= 100:
-                main = "Батарея заряжена на 100%"
-                sub = "Ограничение выключено · полный заряд"
+                main = tr("Батарея заряжена на 100%", "Battery charged to 100%")
+                sub = tr("Ограничение выключено · полный заряд", "Limit off · full charge")
                 color = FULL
             else:
-                main = "Зарядка до 100%…"
-                sub = "Ограничение выключено · полный заряд"
+                main = tr("Зарядка до 100%…", "Charging to 100%…")
+                sub = tr("Ограничение выключено · полный заряд", "Limit off · full charge")
                 color = WARN
         else:
-            main = "Работа от батареи"
-            sub = "Ограничение выключено · полный заряд"
+            main = tr("Работа от батареи", "Running on battery")
+            sub = tr("Ограничение выключено · полный заряд", "Limit off · full charge")
             color = TEXT3
     sub_color = TEXT2
     if error:
         sub = error
         sub_color = DANGER
     return main, sub, color, sub_color
+
+
+def tray_status_text(snap):
+    pct = snap.get("pct", -1)
+    if snap.get("calib") is not None:
+        return tr("калибровка", "calibration")
+    if not snap.get("limit"):
+        if snap.get("ac") and pct >= 100:
+            return tr("полный заряд", "full charge")
+        return tr("лимит выключен", "limit off")
+    if snap.get("ac"):
+        if fw_is_inhibit(snap.get("fw")):
+            return tr("лимит активен", "limit active")
+        return tr("зарядка до %d%%", "charging to %d%%") % snap.get("stop", 0)
+    return tr("от батареи", "on battery")
 
 
 def _fmt_spaces(n):
@@ -734,37 +857,39 @@ def _fmt_spaces(n):
 def format_details(d, calib_last="", calib_count=0):
     if not isinstance(d, dict):
         d = {}
+    nd = tr("Нет данных", "No data")
+    unit = tr("мВт·ч", "mWh")
     out = {}
     name = " ".join(x for x in (str(d.get("vendor") or "").strip(),
                                 str(d.get("name") or "").strip()) if x)
-    out["name"] = name or "Нет данных"
+    out["name"] = name or nd
     design, full, remain = d.get("design"), d.get("full"), d.get("remain")
-    out["design"] = ("%s мВт·ч" % _fmt_spaces(design)) if design and design > 0 else "Нет данных"
-    out["full"] = ("%s мВт·ч" % _fmt_spaces(full)) if full and full > 0 else "Нет данных"
-    out["remain"] = ("%s мВт·ч" % _fmt_spaces(remain)) if remain and remain > 0 else "Нет данных"
+    out["design"] = ("%s %s" % (_fmt_spaces(design), unit)) if design and design > 0 else nd
+    out["full"] = ("%s %s" % (_fmt_spaces(full), unit)) if full and full > 0 else nd
+    out["remain"] = ("%s %s" % (_fmt_spaces(remain), unit)) if remain and remain > 0 else nd
     if design and full and design > 0 and full > 0:
         wear = max(0.0, (1.0 - float(full) / float(design)) * 100.0)
-        out["wear"] = ("%.1f" % wear).replace(".", ",") + " %"
+        out["wear"] = dec(wear) + " %"
     else:
-        out["wear"] = "Нет данных"
+        out["wear"] = nd
     voltage = d.get("voltage")
-    out["voltage"] = ("%s мВ" % _fmt_spaces(voltage)) if voltage and voltage > 0 else "Нет данных"
+    out["voltage"] = ("%s %s" % (_fmt_spaces(voltage), tr("мВ", "mV"))) if voltage and voltage > 0 else nd
     cr = d.get("charge_rate") or 0
     dr = d.get("discharge_rate") or 0
     if d.get("charging") and cr > 0:
-        out["power"] = ("%.1f" % (cr / 1000.0)).replace(".", ",") + " Вт (заряд)"
+        out["power"] = tr("%s Вт (заряд)", "%s W (charging)") % dec(cr / 1000.0)
     elif dr > 0:
-        out["power"] = ("%.1f" % (dr / 1000.0)).replace(".", ",") + " Вт (разряд)"
+        out["power"] = tr("%s Вт (разряд)", "%s W (discharging)") % dec(dr / 1000.0)
     elif d.get("charging") or d.get("discharging"):
-        out["power"] = "Нет данных"
+        out["power"] = nd
     else:
-        out["power"] = "0 Вт"
+        out["power"] = tr("0 Вт", "0 W")
     cyc = d.get("cycles")
-    out["cycles"] = str(int(cyc)) if isinstance(cyc, (int, float)) else "Нет данных"
+    out["cycles"] = str(int(cyc)) if isinstance(cyc, (int, float)) else nd
     serial = str(d.get("serial") or "").strip()
-    out["serial"] = serial if serial and "*" not in serial else "Нет данных"
-    out["cal_date"] = calib_last if calib_last else "Нет данных"
-    out["cal_count"] = str(int(calib_count)) if calib_count else "Нет данных"
+    out["serial"] = serial if serial and "*" not in serial else nd
+    out["cal_date"] = calib_last if calib_last else nd
+    out["cal_count"] = str(int(calib_count)) if calib_count else nd
     return out
 
 
@@ -774,7 +899,8 @@ def calib_recommend(snap):
     jump = snap.get("calib_jump")
     if isinstance(jump, dict) and jump.get("at"):
         try:
-            return ("Рекомендуется калибровка: скачок заряда %d→%d%% (%s)"
+            return (tr("Рекомендуется калибровка: скачок заряда %d→%d%% (%s)",
+                       "Calibration recommended: charge jump %d→%d%% (%s)")
                     % (int(jump.get("from")), int(jump.get("to")), jump["at"]), "jump")
         except Exception:
             pass
@@ -790,14 +916,244 @@ def calib_recommend(snap):
     if last is not None:
         days = (today - last).days
         if days >= CALIB_DUE_DAYS:
-            return ("Рекомендуется калибровка: прошло %d дн. с последней" % days, "days")
+            return (tr("Рекомендуется калибровка: прошло %d дн. с последней",
+                       "Calibration recommended: %d days since the last one") % days, "days")
     elif int(snap.get("calib_count") or 0) == 0:
         first = parse(snap.get("first_run") or "")
         if first is not None:
             days = (today - first).days
             if days >= CALIB_DUE_DAYS:
-                return ("Рекомендуется калибровка: прошло %d дн. без калибровки" % days, "never")
+                return (tr("Рекомендуется калибровка: прошло %d дн. без калибровки",
+                           "Calibration recommended: %d days without calibration") % days, "never")
     return None
+
+
+# ---------- обновления через GitHub Releases ----------
+
+def parse_version(s):
+    nums = []
+    for part in re.findall(r"\d+", str(s or ""))[:3]:
+        try:
+            nums.append(int(part))
+        except Exception:
+            break
+    while len(nums) < 3:
+        nums.append(0)
+    return tuple(nums)
+
+
+def update_status(info):
+    if not isinstance(info, dict):
+        return False, ""
+    tag = str(info.get("tag") or "").strip()
+    ver = tag.lstrip("vV") or tag
+    return parse_version(tag) > parse_version(APP_VERSION), ver
+
+
+def fetch_latest_release(timeout=8.0):
+    import urllib.request
+    req = urllib.request.Request(
+        UPDATE_API, headers={"User-Agent": "HP-Charge-Limit/%s" % APP_VERSION,
+                             "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        raw = r.read(262144)
+    data = json.loads(raw.decode("utf-8", "replace"))
+    if not isinstance(data, dict):
+        raise RuntimeError("unexpected GitHub response")
+    assets = []
+    for a in data.get("assets") or []:
+        if not isinstance(a, dict):
+            continue
+        url = a.get("browser_download_url")
+        name = str(a.get("name") or "")
+        if url:
+            assets.append({"name": name, "url": str(url), "size": int(a.get("size") or 0)})
+    return {"tag": str(data.get("tag_name") or ""), "assets": assets,
+            "html_url": str(data.get("html_url") or UPDATE_PAGE),
+            "notes": str(data.get("body") or "")}
+
+
+def find_setup_asset(info):
+    for a in (info or {}).get("assets") or []:
+        n = str(a.get("name") or "").lower()
+        if n.endswith(".exe") and "setup" in n:
+            return a
+    return None
+
+
+# ---------- история и статистика ----------
+
+def _num(v):
+    if v is None or v == "":
+        return None
+    try:
+        return float(v)
+    except Exception:
+        return None
+
+
+def load_history(path=None):
+    path = path or HISTORY_PATH
+    rows = []
+    try:
+        with open(path, "r", encoding="utf-8", newline="") as f:
+            rd = csv.DictReader(f)
+            for r in rd:
+                try:
+                    t = datetime.strptime(str(r.get("time") or "").strip(), "%Y-%m-%d %H:%M:%S")
+                except Exception:
+                    continue
+                pct = _num(r.get("pct"))
+                ac = _num(r.get("ac"))
+                rows.append({
+                    "t": t,
+                    "pct": int(pct) if pct is not None else None,
+                    "ac": bool(ac) if ac is not None else False,
+                    "remain": _num(r.get("remain_mwh")),
+                    "fcc": _num(r.get("fcc_mwh")),
+                    "design": _num(r.get("design_mwh")),
+                    "power": _num(r.get("power_mw")),
+                    "voltage": _num(r.get("voltage_mv")),
+                })
+    except Exception:
+        pass
+    rows.sort(key=lambda s: s["t"])
+    return rows
+
+
+def analyze_history(samples):
+    res = {"count": len(samples), "first": None, "last": None, "eq_cycles": 0.0,
+           "discharged_mwh": 0.0, "avg_fcc": 0.0, "design": None, "weeks": []}
+    if not samples:
+        return res
+    res["first"] = samples[0]["t"]
+    res["last"] = samples[-1]["t"]
+    design = None
+    fcc_vals = []
+    for s in samples:
+        if s["design"] and s["design"] > 0:
+            design = s["design"]
+        if s["fcc"] and s["fcc"] > 0:
+            fcc_vals.append(s["fcc"])
+    res["design"] = design
+    res["avg_fcc"] = (sum(fcc_vals) / len(fcc_vals)) if fcc_vals else 0.0
+    discharged = 0.0
+    for a, b in zip(samples, samples[1:]):
+        dt = (b["t"] - a["t"]).total_seconds()
+        if dt <= 0 or dt > HIST_GAP_MAX:
+            continue
+        e = 0.0
+        if b["power"] is not None and b["power"] < 0:
+            e = (-b["power"]) * dt / 3600.0
+        elif b["ac"] is False and a["remain"] and b["remain"] and a["remain"] > b["remain"]:
+            e = a["remain"] - b["remain"]
+        if e > 0:
+            discharged += e
+    res["discharged_mwh"] = discharged
+    if res["avg_fcc"] > 0:
+        res["eq_cycles"] = discharged / res["avg_fcc"]
+    weeks = {}
+    for s in samples:
+        if not s["fcc"] or s["fcc"] <= 0:
+            continue
+        d0 = s["t"].date()
+        monday = d0 - timedelta(days=d0.weekday())
+        weeks.setdefault(monday, []).append(s["fcc"])
+    wlist = []
+    for mon in sorted(weeks):
+        vals = weeks[mon]
+        fcc_w = sum(vals) / float(len(vals))
+        wear = max(0.0, (1.0 - fcc_w / design) * 100.0) if design and design > 0 else 0.0
+        wlist.append({"week": mon, "wear": wear, "fcc": fcc_w})
+    res["weeks"] = wlist
+    return res
+
+
+# ---------- графики ----------
+
+def _dash_hline(L, x0, x1, y, color, dash=4.0, gap=4.0):
+    x = x0
+    while x < x1:
+        L.line(x, y, min(x + dash, x1), y, color, 1)
+        x += dash + gap
+
+
+def draw_chart_24h(L, box, samples, stop=None, labels_y=None):
+    x0, y0, x1, y1 = box
+    now = datetime.now()
+    t0 = now - timedelta(hours=24)
+    inner_h = y1 - y0
+    for frac, lab in ((0.0, "100%"), (0.5, "50%"), (1.0, "0%")):
+        y = y0 + frac * inner_h
+        L.line(x0, y, x1, y, CARD_BORDER, 1)
+        L.text(x0 - 8, y, lab, 7, TEXT3, anchor="rm")
+    if stop is not None:
+        ys = y1 - _clamp(stop, 0, 100) / 100.0 * inner_h
+        _dash_hline(L, x0, x1, ys, TEXT3)
+        L.text(x1 - 2, ys - 6, "%d%%" % int(stop), 7, TEXT3, anchor="rm")
+    pts = []
+    for s in samples:
+        if s["pct"] is None or s["t"] < t0 or s["t"] > now:
+            continue
+        fx = (s["t"] - t0).total_seconds() / 86400.0
+        px = x0 + _clamp(fx, 0.0, 1.0) * (x1 - x0)
+        py = y1 - _clamp(s["pct"], 0, 100) / 100.0 * inner_h
+        pts.append((px, py))
+    if not pts:
+        L.text((x0 + x1) / 2.0, (y0 + y1) / 2.0,
+               tr("Данных пока нет — история заполняется", "No data yet — history is filling up"),
+               8, TEXT3, anchor="mm")
+    elif len(pts) == 1:
+        L.circle(pts[0][0], pts[0][1], 3, fill=ACCENT)
+    else:
+        k = L.k
+        L.d.line([(px * k, py * k) for px, py in pts], fill=ACCENT,
+                 width=max(2, int(round(1.6 * k))), joint="curve")
+        L.circle(pts[-1][0], pts[-1][1], 3.2, fill=ACCENT)
+    ly = labels_y if labels_y is not None else y1 + 13
+    L.text(x0, ly, tr("−24 ч", "-24h"), 7, TEXT3, anchor="mm")
+    L.text((x0 + x1) / 2.0, ly, tr("−12 ч", "-12h"), 7, TEXT3, anchor="mm")
+    L.text(x1, ly, tr("сейчас", "now"), 7, TEXT3, anchor="mm")
+
+
+def draw_chart_wear(L, box, weeks, labels_y=None):
+    x0, y0, x1, y1 = box
+    inner_w, inner_h = x1 - x0, y1 - y0
+    data = list(weeks)[-12:]
+    if not data:
+        for frac, v in ((0.0, 1.0), (0.5, 0.5), (1.0, 0.0)):
+            y = y0 + frac * inner_h
+            L.line(x0, y, x1, y, CARD_BORDER, 1)
+            L.text(x0 - 8, y, ("%s%%" % dec(v)) if v > 0 else "0%", 7, TEXT3, anchor="rm")
+        L.text((x0 + x1) / 2.0, (y0 + y1) / 2.0,
+               tr("Данных пока нет — история заполняется", "No data yet — history is filling up"),
+               8, TEXT3, anchor="mm")
+        return
+    vmax = max(w["wear"] for w in data)
+    top = max(1.0, vmax * 1.2)
+    for frac, v in ((0.0, top), (0.5, top / 2.0), (1.0, 0.0)):
+        y = y0 + frac * inner_h
+        L.line(x0, y, x1, y, CARD_BORDER, 1)
+        lab = ("%s%%" % dec(v)) if v > 0.001 else "0%"
+        L.text(x0 - 8, y, lab, 7, TEXT3, anchor="rm")
+    n = len(data)
+    pts = []
+    for i, w in enumerate(data):
+        px = (x0 + x1) / 2.0 if n == 1 else x0 + inner_w * i / float(n - 1)
+        py = y1 - (w["wear"] / top) * inner_h
+        pts.append((px, py))
+    if len(pts) >= 2:
+        k = L.k
+        L.d.line([(px * k, py * k) for px, py in pts], fill=GOOD,
+                 width=max(2, int(round(1.6 * k))), joint="curve")
+    for px, py in pts:
+        L.circle(px, py, 2.6, fill=GOOD)
+    ly = labels_y if labels_y is not None else y1 + 13
+    L.text(x0, ly, data[0]["week"].strftime("%d.%m"), 7, TEXT3, anchor="mm")
+    if n >= 2:
+        L.text(x1, ly, data[-1]["week"].strftime("%d.%m"), 7, TEXT3, anchor="mm")
+    if n >= 4:
+        L.text((x0 + x1) / 2.0, ly, data[n // 2]["week"].strftime("%d.%m"), 7, TEXT3, anchor="mm")
 
 
 class Layer:
@@ -907,6 +1263,7 @@ class App:
         self._cursor = ""
         self._d_cursor = ""
         self._c_cursor = ""
+        self._h_cursor = ""
         self._drag = None
         self.auto_state = False
         self.auto_busy = False
@@ -918,10 +1275,16 @@ class App:
         self._footer_job = None
         self._d_footer_msg = None
         self._d_footer_job = None
-        self._last_tray_title = None
+        self._tray_key = None
+        self._hist_cache = None
+        self._upd_busy = False
         self._calib_stage = "__init__"
         self._pages = {}
         self._bar = (156, 144, 428, 10)
+        try:
+            set_lang(engine.snapshot().get("lang") or "ru")
+        except Exception:
+            pass
 
         try:
             ctypes.windll.shcore.SetProcessDpiAwareness(1)
@@ -959,10 +1322,13 @@ class App:
                                   highlightthickness=0, bd=0, cursor="")
         self.canvas_c = tk.Canvas(self.root, width=self.W, height=self.H, bg=BG,
                                   highlightthickness=0, bd=0, cursor="")
+        self.canvas_h = tk.Canvas(self.root, width=self.W, height=self.H, bg=BG,
+                                  highlightthickness=0, bd=0, cursor="")
 
         self._make_page(0, self.canvas, self._base_charge)
         self._make_page(1, self.canvas_d, self._base_details)
         self._make_page(2, self.canvas_c, self._base_calib)
+        self._make_page(3, self.canvas_h, self._base_hist)
 
         self.root.update_idletasks()
         sw = self.root.winfo_screenwidth()
@@ -979,6 +1345,8 @@ class App:
         self.canvas_d.bind("<Motion>", self.on_motion_d)
         self.canvas_c.bind("<Button-1>", self.on_click_c)
         self.canvas_c.bind("<Motion>", self.on_motion_c)
+        self.canvas_h.bind("<Button-1>", self.on_click_h)
+        self.canvas_h.bind("<Motion>", self.on_motion_h)
         self.root.bind("<Unmap>", self._on_unmap)
         self.root.protocol("WM_DELETE_WINDOW", self.on_close_window)
 
@@ -989,6 +1357,7 @@ class App:
         self._update_ui(snap)
         self._query_autostart()
         self.root.after(200, self._tick)
+        self.root.after(6000, lambda: self._check_updates(False))
         if start_hidden and self.tray_icon is None:
             self.show_window()
 
@@ -1018,9 +1387,10 @@ class App:
     def _draw_tabs(self, L, active):
         L.text(24, 31, APP_NAME, 20, TEXT, bold=True, anchor="lm")
         L.rrect(TAB_X1, TAB_Y1, TAB_X2, TAB_Y2, 17, fill=CARD, outline=CARD_BORDER, width=1)
-        inner_w = (TAB_X2 - TAB_X1 - 6) / float(len(TAB_LABELS))
+        labels = tab_labels()
+        inner_w = (TAB_X2 - TAB_X1 - 6) / float(len(labels))
         cy = (TAB_Y1 + TAB_Y2) / 2.0
-        for i, label in enumerate(TAB_LABELS):
+        for i, label in enumerate(labels):
             x0 = TAB_X1 + 3 + i * inner_w
             x1 = x0 + inner_w
             if i == active:
@@ -1028,8 +1398,16 @@ class App:
             L.text((x0 + x1) / 2.0, cy, label, 10,
                    ("#ffffff" if i == active else TEXT2), bold=(i == active), anchor="mm")
 
+    def _draw_lang(self, L):
+        y = 720
+        en = _LANG == "en"
+        L.text(596, y, "EN", 8, (TEXT if en else TEXT3), bold=en, anchor="rm")
+        L.text(571, y, "|", 8, TEXT3, anchor="rm")
+        L.text(563, y, "RU", 8, (TEXT if not en else TEXT3), bold=(not en), anchor="rm")
+
     def _base_charge(self, L):
         self._draw_tabs(L, 0)
+        self._draw_lang(L)
 
         L.rrect(CX1, DA_Y1, CX2, DA_Y2, CARD_R, fill=CARD, outline=CARD_BORDER, width=1)
         L.ring_bg(RING_CX, RING_CY, RING_R, RING_W, TRACK_BG)
@@ -1037,13 +1415,14 @@ class App:
         L.rrect(bx, by, bx + bw, by + bh, 5, fill=TRACK_BG)
 
         L.rrect(CX1, DB_Y1, CX2, DB_Y2, CARD_R, fill=CARD, outline=CARD_BORDER, width=1)
-        L.text(40, 223, "Защита батареи", 12, TEXT, bold=True, anchor="lm")
+        L.text(40, 223, tr("Защита батареи", "Battery protection"), 12, TEXT, bold=True, anchor="lm")
 
         L.rrect(CX1, DC_Y1, CX2, DC_Y2, CARD_R, fill=CARD, outline=CARD_BORDER, width=1)
-        L.text(40, 486, "Свои пороги", 12, TEXT, bold=True, anchor="lm")
-        L.text(584, 487, "изменение включает «Свои настройки»", 8, TEXT3, anchor="rm")
-        for key, cy, label in (("stop", SL_STOP_CY, "Останавливать заряд при"),
-                               ("resume", SL_RESUME_CY, "Возобновлять заряд ниже")):
+        L.text(40, 486, tr("Свои пороги", "Custom thresholds"), 12, TEXT, bold=True, anchor="lm")
+        L.text(584, 487, tr("изменение включает «Свои настройки»", "changing switches to Custom"),
+               8, TEXT3, anchor="rm")
+        for key, cy, label in (("stop", SL_STOP_CY, tr("Останавливать заряд при", "Stop charging at")),
+                               ("resume", SL_RESUME_CY, tr("Возобновлять заряд ниже", "Resume charging below"))):
             L.text(40, cy - 27, label, 9, TEXT2, anchor="lm")
             L.rrect(SX0, cy - 3, SX1, cy + 3, 3, fill=TRACK_BG)
         for v in SL_AXIS:
@@ -1051,34 +1430,61 @@ class App:
             anchor = "lm" if v == SL_MIN else ("rm" if v == SL_MAX else "mm")
             L.text(x, SL_AXIS_Y, "%d%%" % v, 8, TEXT3, anchor=anchor)
 
-        L.text(52, 662, "Запускать при входе в Windows (служба)", 10, TEXT2, anchor="lm")
-        L.text(52, 694, "Уходить в трей при закрытии и сворачивании", 10, TEXT2, anchor="lm")
+        L.text(52, 662, tr("Запускать при входе в Windows (служба)", "Run at Windows startup (service)"),
+               10, TEXT2, anchor="lm")
+        L.text(52, 694, tr("Уходить в трей при закрытии и сворачивании", "Minimize to tray on close"),
+               10, TEXT2, anchor="lm")
 
     def _base_details(self, L):
         self._draw_tabs(L, 1)
+        self._draw_lang(L)
         L.rrect(CX1, 58, CX2, 176, CARD_R, fill=CARD, outline=CARD_BORDER, width=1)
         L.ring_bg(86, 117, 40, 9, TRACK_BG)
         L.rrect(CX1, 186, CX2, 636, CARD_R, fill=CARD, outline=CARD_BORDER, width=1)
-        L.text(40, 214, "Подробная информация о батарее", 12, TEXT, bold=True, anchor="lm")
+        L.text(40, 214, tr("Подробная информация о батарее", "Battery details"), 12, TEXT, bold=True, anchor="lm")
         L.line(40, 232, 580, 232, CARD_BORDER, 1)
-        for i, (key, label) in enumerate(DETAIL_ROWS):
-            L.text(40, 260 + 34 * i, label, 9, TEXT2, anchor="lm")
-        x1, y1, x2, y2 = REPORT_BTN
-        L.rrect(x1, y1, x2, y2, 17, fill=CARD, outline=CARD_BORDER, width=1)
-        L.text((x1 + x2) / 2.0, (y1 + y2) / 2.0, "Отчёт батареи Windows", 10, ACCENT,
-               bold=True, anchor="mm")
+        for i, (key, label) in enumerate(detail_rows()):
+            L.text(40, DET_ROWS_Y0 + DET_ROWS_STEP * i, label, 9, TEXT2, anchor="lm")
+        L.line(40, 510, 580, 510, CARD_BORDER, 1)
+        L.text(40, 524, tr("Заряд за сутки", "Charge · last 24 hours"), 8, TEXT2, bold=True, anchor="lm")
+        for x1, y1, x2, y2, label in (
+                REPORT_BTN + (tr("Отчёт батареи Windows", "Windows battery report"),),
+                UPDATE_BTN + (tr("Проверить обновления", "Check for updates"),)):
+            L.rrect(x1, y1, x2, y2, 17, fill=CARD, outline=CARD_BORDER, width=1)
+            L.text((x1 + x2) / 2.0, (y1 + y2) / 2.0, label, 10, ACCENT, bold=True, anchor="mm")
 
     def _base_calib(self, L):
         self._draw_tabs(L, 2)
+        self._draw_lang(L)
         L.rrect(CX1, 58, CX2, 178, CARD_R, fill=CARD, outline=CARD_BORDER, width=1)
-        L.text(40, 86, "Калибровка батареи", 12, TEXT, bold=True, anchor="lm")
-        L.text(40, 118, "Калибровка уточняет показания контроллера заряда.", 9, TEXT2, anchor="lm")
-        L.text(40, 140, "Полный цикл: 100% → низкий заряд → 100% без прерываний.", 9, TEXT2, anchor="lm")
+        L.text(40, 86, tr("Калибровка батареи", "Battery calibration"), 12, TEXT, bold=True, anchor="lm")
+        L.text(40, 118, tr("Калибровка уточняет показания контроллера заряда.",
+                           "Calibration refines the charge controller readings."), 9, TEXT2, anchor="lm")
+        L.text(40, 140, tr("Полный цикл: 100% → низкий заряд → 100% без прерываний.",
+                           "Full cycle: 100% → low charge → 100% without interruptions."), 9, TEXT2, anchor="lm")
 
         L.rrect(CX1, 188, CX2, 500, CARD_R, fill=CARD, outline=CARD_BORDER, width=1)
 
         L.rrect(CX1, 510, CX2, 636, CARD_R, fill=CARD, outline=CARD_BORDER, width=1)
-        L.text(310, 714, "Калибровка не восстанавливает износ — она уточняет показания заряда",
+        L.text(310, 714, tr("Калибровка не восстанавливает износ — она уточняет показания заряда",
+                            "Calibration does not restore wear — it refines the charge readings"),
+               8, TEXT3, anchor="mm")
+
+    def _base_hist(self, L):
+        self._draw_tabs(L, 3)
+        self._draw_lang(L)
+        L.rrect(CX1, 58, CX2, 176, CARD_R, fill=CARD, outline=CARD_BORDER, width=1)
+        L.text(40, 86, tr("История и статистика", "History & statistics"), 12, TEXT, bold=True, anchor="lm")
+        x1, y1, x2, y2 = HIST_EXPORT_BTN
+        L.rrect(x1, y1, x2, y2, 19, fill=CARD, outline=CARD_BORDER, width=1)
+        L.text((x1 + x2) / 2.0, (y1 + y2) / 2.0, tr("Экспорт CSV", "Export CSV"), 10, ACCENT,
+               bold=True, anchor="mm")
+        L.rrect(CX1, 186, CX2, 410, CARD_R, fill=CARD, outline=CARD_BORDER, width=1)
+        L.text(40, 214, tr("Заряд за сутки", "Charge · last 24 hours"), 10, TEXT, bold=True, anchor="lm")
+        L.rrect(CX1, 420, CX2, 636, CARD_R, fill=CARD, outline=CARD_BORDER, width=1)
+        L.text(40, 446, tr("Износ по неделям", "Wear by weeks"), 10, TEXT, bold=True, anchor="lm")
+        L.text(310, 714, tr("Данные копятся автоматически, пока приложение запущено",
+                            "Data is collected automatically while the app is running"),
                8, TEXT3, anchor="mm")
 
     # ---------- динамика: вкладка «Заряд» ----------
@@ -1092,12 +1498,12 @@ class App:
     def _footer_state(self):
         if self._footer_msg:
             return self._footer_msg, DANGER
-        return FOOTER_DEFAULT, TEXT3
+        return footer_default(), TEXT3
 
     def _charge_key(self, snap):
         main, sub, color, sub_color = status_view(snap)
         calib = snap.get("calib")
-        return (snap["pct"], snap["ac"], snap["limit"], snap["preset"], snap["stop"],
+        return (_LANG, snap["pct"], snap["ac"], snap["limit"], snap["preset"], snap["stop"],
                 snap["resume"], snap["minimize_to_tray"], main, sub, color, sub_color,
                 (calib or {}).get("stage"), round(self.t, 3),
                 bool(self.auto_state), bool(self.auto_busy), self._footer_msg)
@@ -1122,7 +1528,8 @@ class App:
         else:
             L.text(RING_CX, RING_CY, "—", 21, TEXT, bold=True, anchor="mm")
 
-        L.text(584, 78, ("Питание от сети" if ac else "От батареи"), 8, TEXT3, anchor="rm")
+        L.text(584, 78, (tr("Питание от сети", "Plugged in") if ac else tr("От батареи", "On battery")),
+               8, TEXT3, anchor="rm")
         L.circle(162, 100, 4.5, fill=color)
         L.text(176, 100, main, 13, TEXT, bold=True, anchor="lm")
         L.text(156, 124, sub, 9, sub_color, anchor="lm")
@@ -1144,7 +1551,9 @@ class App:
                 sel = {"balanced": 1, "max": 2}.get(preset, 3)
             else:
                 sel = 0
-        for j, (title, sub) in enumerate(ROWS):
+        for j, (t_ru, t_en, s_ru, s_en) in enumerate(ROWS):
+            title = tr(t_ru, t_en)
+            sub = tr(s_ru, s_en)
             y0 = ROWS_Y0 + ROW_H * j
             onr = (sel == j)
             if onr:
@@ -1155,7 +1564,9 @@ class App:
                 L.circle(52, y0 + 25, 3.2, fill="#ffffff")
             L.text(72, y0 + 16, title, 11, TEXT, bold=True, anchor="lm")
             if j == 3:
-                L.text(72, y0 + 34, "Остановка на %d%% · возобновление ниже %d%%" % (stop, resume),
+                L.text(72, y0 + 34,
+                       tr("Остановка на %d%% · возобновление ниже %d%%",
+                          "Stops at %d%% · resumes below %d%%") % (stop, resume),
                        8, TEXT2, anchor="lm")
             elif sub:
                 L.text(72, y0 + 34, sub, 8, TEXT2, anchor="lm")
@@ -1182,6 +1593,22 @@ class App:
 
     # ---------- динамика: вкладка «Детали» ----------
 
+    def _history(self):
+        now = time.time()
+        try:
+            st = os.stat(HISTORY_PATH)
+            sig = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            sig = None
+        c = self._hist_cache
+        if c is not None and c["sig"] == sig and now - c["t"] < 15.0:
+            return c
+        samples = load_history(HISTORY_PATH) if sig is not None else []
+        c = {"sig": sig, "t": now, "samples": samples, "stats": analyze_history(samples),
+             "rev": (sig, int(now // 30))}
+        self._hist_cache = c
+        return c
+
     def _details_key(self, snap):
         main, sub, color, sub_color = status_view(snap)
         calib = snap.get("calib")
@@ -1192,10 +1619,10 @@ class App:
             vtuple = None
         else:
             vals = format_details(det, snap.get("calib_last") or "", snap.get("calib_count") or 0)
-            vtuple = tuple(vals[k] for k, _ in DETAIL_ROWS)
+            vtuple = tuple(vals[k] for k, _, _ in DETAIL_ROWS)
         rec = calib_recommend(snap)
-        return (pct, snap["limit"], (calib or {}).get("stage"), main, sub, sub_color, color,
-                tstr, vtuple, self._d_footer_msg, rec[0] if rec else "")
+        return (_LANG, pct, snap["limit"], (calib or {}).get("stage"), main, sub, sub_color, color,
+                tstr, vtuple, self._d_footer_msg, rec[0] if rec else "", self._history()["rev"])
 
     @staticmethod
     def _life_text(life):
@@ -1203,11 +1630,11 @@ class App:
             h = life // 3600
             m = (life % 3600) // 60
             if h and m:
-                return "Остаточное время: %d ч %02d мин" % (h, m)
+                return tr("Остаточное время: %d ч %02d мин", "Remaining time: %d h %02d min") % (h, m)
             if h:
-                return "Остаточное время: %d ч" % h
-            return "Остаточное время: %d мин" % max(1, m)
-        return "Остаточное время: —"
+                return tr("Остаточное время: %d ч", "Remaining time: %d h") % h
+            return tr("Остаточное время: %d мин", "Remaining time: %d min") % max(1, m)
+        return tr("Остаточное время: —", "Remaining time: —")
 
     def _dyn_details(self, L, snap):
         pct = snap["pct"]
@@ -1223,18 +1650,21 @@ class App:
         L.text(158, 143, self._life_text(snap.get("life")), 9, TEXT3, anchor="lm")
         det = snap.get("details")
         if det is None:
-            vals = {k: "…" for k, _ in DETAIL_ROWS}
+            vals = {k: "…" for k, _, _ in DETAIL_ROWS}
         else:
             vals = format_details(det, snap.get("calib_last") or "", snap.get("calib_count") or 0)
-        for i, (key, label) in enumerate(DETAIL_ROWS):
-            L.text(580, 260 + 34 * i, vals[key], 10, TEXT, bold=True, anchor="rm")
+        for i, (key, label) in enumerate(detail_rows()):
+            L.text(580, DET_ROWS_Y0 + DET_ROWS_STEP * i, vals[key], 10, TEXT, bold=True, anchor="rm")
+        draw_chart_24h(L, DET_CHART, self._history()["samples"], labels_y=DET_CHART[3] + 12)
         rec = calib_recommend(snap)
         if self._d_footer_msg:
             ftxt, fcol = self._d_footer_msg, DANGER
         elif rec:
-            ftxt, fcol = "Рекомендуется калибровка · подробнее во вкладке «Калибровка»", WARN
+            ftxt = tr("Рекомендуется калибровка · подробнее во вкладке «Калибровка»",
+                      "Calibration recommended · see the Calibration tab")
+            fcol = WARN
         else:
-            ftxt, fcol = DETAILS_FOOTER, TEXT3
+            ftxt, fcol = details_footer(), TEXT3
         L.text(310, 714, ftxt, 8, fcol, anchor="mm")
 
     def _update_details(self, snap):
@@ -1247,7 +1677,7 @@ class App:
     def _calib_key(self, snap):
         calib = snap.get("calib")
         rec = calib_recommend(snap)
-        return ((calib or {}).get("stage"), snap["pct"], snap["ac"],
+        return (_LANG, (calib or {}).get("stage"), snap["pct"], snap["ac"],
                 snap.get("calib_last") or "", int(snap.get("calib_count") or 0),
                 rec[0] if rec else "")
 
@@ -1257,7 +1687,9 @@ class App:
         pct = snap["pct"]
         ac = snap["ac"]
         idx = {"charge": 0, "discharge": 1, "recharge": 2}.get(stage, -1)
-        for i, (st, title, desc) in enumerate(CAL_STEPS):
+        for i, (st, t_ru, t_en, d_ru, d_en) in enumerate(CAL_STEPS):
+            title = tr(t_ru, t_en)
+            desc = tr(d_ru, d_en)
             y0 = 204 + i * 86
             cy = y0 + 37
             if i == idx:
@@ -1278,43 +1710,51 @@ class App:
 
         p = max(pct, 0)
         if stage is None:
-            prompt = "Нажмите «Начать калибровку» — потребуется несколько часов."
+            prompt = tr("Нажмите «Начать калибровку» — потребуется несколько часов.",
+                        "Press “Start calibration” — it takes several hours.")
             pcol = TEXT2
         elif stage == "charge":
-            prompt = ("Шаг 1: заряжайте до 100%% · сейчас %d%%" % p) if ac else \
-                     ("Шаг 1: подключите зарядное устройство · сейчас %d%%" % p)
+            prompt = (tr("Шаг 1: заряжайте до 100%% · сейчас %d%%", "Step 1: charge to 100%% · now %d%%") % p) if ac else \
+                     (tr("Шаг 1: подключите зарядное устройство · сейчас %d%%",
+                         "Step 1: connect the charger · now %d%%") % p)
             pcol = ACCENT
         elif stage == "discharge":
-            prompt = "Шаг 2: отключите зарядное устройство" if ac else \
-                     ("Шаг 2: разряжайте батарею до 5–10%% · сейчас %d%%" % p)
+            prompt = tr("Шаг 2: отключите зарядное устройство", "Step 2: unplug the charger") if ac else \
+                     (tr("Шаг 2: разряжайте батарею до 5–10%% · сейчас %d%%",
+                         "Step 2: discharge the battery to 5–10%% · now %d%%") % p)
             pcol = WARN
         else:
-            prompt = ("Шаг 3: заряжайте без прерываний до 100%% · сейчас %d%%" % p) if ac else \
-                     ("Шаг 3: подключите зарядное устройство · сейчас %d%%" % p)
+            prompt = (tr("Шаг 3: заряжайте без прерываний до 100%% · сейчас %d%%",
+                         "Step 3: charge without interruptions to 100%% · now %d%%") % p) if ac else \
+                     (tr("Шаг 3: подключите зарядное устройство · сейчас %d%%",
+                         "Step 3: connect the charger · now %d%%") % p)
             pcol = ACCENT if ac else DANGER
         L.text(40, 474, prompt, 9, pcol, bold=True, anchor="lm")
 
         x1, y1, x2, y2 = CAL_BTN
         if calib is None:
             L.rrect(x1, y1, x2, y2, 24, fill=ACCENT)
-            L.text((x1 + x2) / 2.0, (y1 + y2) / 2.0, "Начать калибровку", 11, "#ffffff",
-                   bold=True, anchor="mm")
+            L.text((x1 + x2) / 2.0, (y1 + y2) / 2.0, tr("Начать калибровку", "Start calibration"),
+                   11, "#ffffff", bold=True, anchor="mm")
         else:
             L.rrect(x1, y1, x2, y2, 24, fill=CARD, outline=DANGER, width=1.5)
-            L.text((x1 + x2) / 2.0, (y1 + y2) / 2.0, "Отменить калибровку", 11, DANGER,
-                   bold=True, anchor="mm")
+            L.text((x1 + x2) / 2.0, (y1 + y2) / 2.0, tr("Отменить калибровку", "Cancel calibration"),
+                   11, DANGER, bold=True, anchor="mm")
 
         last = snap.get("calib_last") or ""
         cnt = int(snap.get("calib_count") or 0)
         if cnt > 0 and last:
-            last_txt = "Последняя калибровка: %s · выполнено: %d" % (last, cnt)
+            last_txt = tr("Последняя калибровка: %s · выполнено: %d",
+                          "Last calibration: %s · completed: %d") % (last, cnt)
         else:
-            last_txt = "Калибровка ещё не выполнялась"
+            last_txt = tr("Калибровка ещё не выполнялась", "No calibration performed yet")
         L.text(40, 596, last_txt, 9, TEXT2, anchor="lm")
         if calib is None:
-            hint = "Лимит не изменится. На время калибровки он временно отключается."
+            hint = tr("Лимит не изменится. На время калибровки он временно отключается.",
+                      "The limit stays as is; it is temporarily disabled during calibration.")
         else:
-            hint = "Лимит заряда временно отключён и вернётся после калибровки."
+            hint = tr("Лимит заряда временно отключён и вернётся после калибровки.",
+                      "The charge limit is temporarily off and will return after calibration.")
         L.text(40, 620, hint, 8, TEXT3, anchor="lm")
 
     def _update_calib(self, snap):
@@ -1322,18 +1762,77 @@ class App:
             return
         self._render_page(2, self._calib_key(snap), self._dyn_calib, snap)
 
+    # ---------- динамика: вкладка «История» ----------
+
+    def _hist_key(self, snap):
+        h = self._history()
+        return (_LANG, h["rev"], snap.get("stop"), snap.get("limit"))
+
+    def _dyn_hist(self, L, snap):
+        h = self._history()
+        st = h["stats"]
+        eq_txt = tr("Эквивалентные циклы: %s", "Equivalent cycles: %s") % dec(st["eq_cycles"])
+        wh_txt = tr("Разряжено: %s Вт·ч", "Discharged: %s Wh") % dec(st["discharged_mwh"] / 1000.0, "%.2f")
+        L.text(40, 112, eq_txt + " · " + wh_txt, 9, TEXT2, anchor="lm")
+        if st["count"]:
+            rng = tr("Точек: %d · с %s по %s", "%d samples · %s — %s") % (
+                st["count"], st["first"].strftime("%d.%m.%Y"), st["last"].strftime("%d.%m.%Y"))
+        else:
+            rng = tr("Записей пока нет", "No samples yet")
+        L.text(40, 148, rng, 8, TEXT3, anchor="lm")
+        stop = snap.get("stop")
+        draw_chart_24h(L, HIST_CHART1, h["samples"], stop=stop if snap.get("limit") else None)
+        weeks = st["weeks"]
+        if weeks:
+            L.text(580, 446, dec(weeks[-1]["wear"]) + " %", 10, TEXT, bold=True, anchor="rm")
+        draw_chart_wear(L, HIST_CHART2, weeks)
+
+    def _update_hist(self, snap):
+        if self.closing:
+            return
+        self._render_page(3, self._hist_key(snap), self._dyn_hist, snap)
+
     # ---------- трей ----------
 
     @staticmethod
-    def _tray_image():
-        im = Image.open(ICON_PATH)
-        im.load()
-        return im.convert("RGBA").resize((64, 64), Image.LANCZOS)
+    def _make_tray_icon(pct, color):
+        S = 128
+        im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        w = int(S * 0.13)
+        m = int(S * 0.07)
+        box = [m, m, S - m, S - m]
+        ring_col = color if pct >= 0 else TEXT3
+        d.ellipse(box, fill="#14171d", outline=TRACK_BG, width=w)
+        if pct >= 0:
+            frac = min(100, pct) / 100.0
+            if frac >= 0.999:
+                d.ellipse(box, outline=ring_col, width=w)
+            elif frac > 0.01:
+                d.arc(box, start=-90, end=-90 + 360 * frac, fill=ring_col, width=w)
+            txt = str(int(pct))
+        else:
+            txt = "–"
+        size = int(S * (0.44 if len(txt) <= 2 else 0.33))
+        font = None
+        fdir = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+        for name in ("segoeuib.ttf", "arialbd.ttf"):
+            p = os.path.join(fdir, name)
+            if os.path.exists(p):
+                try:
+                    font = ImageFont.truetype(p, size)
+                except Exception:
+                    font = None
+                break
+        if font is None:
+            font = ImageFont.load_default()
+        d.text((S / 2.0, S / 2.0 + S * 0.01), txt, font=font, fill=TEXT, anchor="mm")
+        return im.resize((64, 64), Image.LANCZOS)
 
     def _init_tray(self):
         try:
             import pystray
-            image = self._tray_image()
+            image = self._make_tray_icon(-1, TEXT3)
         except Exception:
             self.tray_icon = None
             return
@@ -1349,6 +1848,12 @@ class App:
 
         def on_calib(icon, item):
             app.root.after(0, app.show_calibration)
+
+        def on_upd(icon, item):
+            def go():
+                app.show_window()
+                app._check_updates(True)
+            app.root.after(0, go)
 
         def on_quit(icon, item):
             app.root.after(0, app.quit_app)
@@ -1366,14 +1871,18 @@ class App:
 
         try:
             menu = pystray.Menu(
-                pystray.MenuItem("Открыть", on_open, default=True),
+                pystray.MenuItem(lambda item: tr("Открыть", "Open"), on_open, default=True),
                 pystray.Menu.SEPARATOR,
-                pystray.MenuItem("Полный заряд (100%)", on_row(0), checked=chk_full),
-                pystray.MenuItem("Сбалансированный (79%)", on_row(1), checked=chk_bal),
-                pystray.MenuItem("Максимум здоровья (60%)", on_row(2), checked=chk_max),
-                pystray.MenuItem("Калибровка батареи…", on_calib),
+                pystray.MenuItem(lambda item: tr("Полный заряд (100%)", "Full charge (100%)"),
+                                 on_row(0), checked=chk_full),
+                pystray.MenuItem(lambda item: tr("Сбалансированный (79%)", "Balanced (79%)"),
+                                 on_row(1), checked=chk_bal),
+                pystray.MenuItem(lambda item: tr("Максимум здоровья (60%)", "Maximum health (60%)"),
+                                 on_row(2), checked=chk_max),
+                pystray.MenuItem(lambda item: tr("Калибровка батареи…", "Battery calibration…"), on_calib),
+                pystray.MenuItem(lambda item: tr("Проверить обновления…", "Check for updates…"), on_upd),
                 pystray.Menu.SEPARATOR,
-                pystray.MenuItem("Выход", on_quit),
+                pystray.MenuItem(lambda item: tr("Выход", "Exit"), on_quit),
             )
             icon = pystray.Icon("hp_charge_limit", image, APP_NAME, menu)
             threading.Thread(target=icon.run, daemon=True).start()
@@ -1403,7 +1912,9 @@ class App:
         if not self._tray_notified:
             self._tray_notified = True
             try:
-                self.tray_icon.notify("Приложение продолжает работать в трее — лимит заряда действует", APP_NAME)
+                self.tray_icon.notify(tr("Приложение продолжает работать в трее — лимит заряда действует",
+                                         "The app keeps running in the tray — the charge limit is active"),
+                                      APP_NAME)
             except Exception:
                 pass
 
@@ -1432,7 +1943,7 @@ class App:
         else:
             self.quit_app()
 
-    def quit_app(self):
+    def quit_app(self, launch=None):
         if self.closing:
             return
         self.closing = True
@@ -1462,6 +1973,14 @@ class App:
             self.root.destroy()
         except Exception:
             pass
+        if launch:
+            try:
+                subprocess.Popen([launch], cwd=os.path.dirname(launch) or None)
+            except Exception:
+                try:
+                    os.startfile(launch)
+                except Exception:
+                    pass
 
     # ---------- обновление и анимация ----------
 
@@ -1493,27 +2012,156 @@ class App:
     def _update_ui(self, snap):
         self._snap = snap
         pct = snap["pct"]
-        if pct >= 0:
-            tt = "HP Charge Limit — %d%%" % pct
-            if tt != self._last_tray_title:
-                self._last_tray_title = tt
-                if self.tray_icon is not None:
-                    try:
-                        self.tray_icon.title = tt
-                    except Exception:
-                        pass
+        _main, _sub, color, _sub_color = status_view(snap)
+        st_text = tray_status_text(snap)
+        tt = "%s — %s" % (APP_NAME, ("%d%% · %s" % (pct, st_text)) if pct >= 0 else st_text)
+        key = (pct, color, st_text, _LANG)
+        if key != self._tray_key:
+            self._tray_key = key
+            if self.tray_icon is not None:
+                try:
+                    self.tray_icon.icon = self._make_tray_icon(pct, color)
+                except Exception:
+                    pass
+                try:
+                    self.tray_icon.title = tt
+                except Exception:
+                    pass
         target_t = 1.0 if (snap["limit"] and snap.get("calib") is None) else 0.0
         if self._anim_job is None and abs(self.t - target_t) > 1e-6:
             self._animate_to(target_t)
         self._redraw_charge()
 
+    # ---------- обновления ----------
+
+    def _check_updates(self, manual=False):
+        if self.closing:
+            return
+        if self._upd_busy:
+            if manual:
+                messagebox.showinfo(APP_NAME, tr("Проверка обновлений уже выполняется…",
+                                                 "An update check is already running…"),
+                                    parent=self.root)
+            return
+        self._upd_busy = True
+
+        def work():
+            info, err = None, None
+            try:
+                info = fetch_latest_release()
+            except Exception as e:
+                err = str(e) or e.__class__.__name__
+            try:
+                self.root.after(0, lambda: self._update_checked(info, err, manual))
+            except Exception:
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def _update_checked(self, info, err, manual):
+        self._upd_busy = False
+        if self.closing:
+            return
+        if err is not None or info is None:
+            if manual:
+                messagebox.showerror(APP_NAME,
+                                     tr("Не удалось проверить обновления.\n%s",
+                                        "Could not check for updates.\n%s") % (err or ""),
+                                     parent=self.root)
+            return
+        newer, ver = update_status(info)
+        if not newer:
+            if manual:
+                messagebox.showinfo(APP_NAME,
+                                    tr("Установлена последняя версия — %s.",
+                                       "You are running the latest version — %s.") % APP_VERSION,
+                                    parent=self.root)
+            return
+        asset = find_setup_asset(info)
+        if asset is None:
+            if messagebox.askyesno(APP_NAME,
+                                   tr("Доступна новая версия %s (установлена %s).\n\nОткрыть страницу загрузки?",
+                                      "Version %s is available (current: %s).\n\nOpen the download page?")
+                                   % (ver, APP_VERSION), parent=self.root):
+                webbrowser.open(info.get("html_url") or UPDATE_PAGE)
+            return
+        if not messagebox.askyesno(APP_NAME,
+                                   tr("Доступна новая версия %s (установлена %s).\n\nСкачать и установить?",
+                                      "Version %s is available (current: %s).\n\nDownload and install?")
+                                   % (ver, APP_VERSION), parent=self.root):
+            return
+        self._download_update(asset, ver)
+
+    def _download_update(self, asset, ver):
+        url = asset["url"]
+        name = asset.get("name") or ("HP-Charge-Limit-Setup-%s.exe" % ver)
+        safe = "".join(ch if (ch.isalnum() or ch in "._-") else "_" for ch in name)
+        dest = os.path.join(tempfile.gettempdir(), safe)
+        total = int(asset.get("size") or 0)
+
+        def work():
+            import urllib.request
+            ok, msg = False, ""
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "HP-Charge-Limit/%s" % APP_VERSION})
+                got = 0
+                last_u = 0.0
+                with urllib.request.urlopen(req, timeout=30) as r, open(dest, "wb") as f:
+                    while True:
+                        chunk = r.read(65536)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        got += len(chunk)
+                        now = time.time()
+                        if now - last_u >= 0.4 and total > 0:
+                            last_u = now
+                            try:
+                                if self.tray_icon is not None:
+                                    self.tray_icon.title = "%s — %s %d%%" % (
+                                        APP_NAME, tr("загрузка обновления", "downloading update"),
+                                        min(100, int(got * 100 / total)))
+                            except Exception:
+                                pass
+                if got < 100000 or (total > 0 and got < total):
+                    raise RuntimeError(tr("файл загружен не полностью", "incomplete download"))
+                ok = True
+            except Exception as e:
+                msg = str(e) or e.__class__.__name__
+            try:
+                self.root.after(0, lambda: self._update_downloaded(ok, dest, msg, ver))
+            except Exception:
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def _update_downloaded(self, ok, dest, err, ver):
+        self._tray_key = None
+        try:
+            self._update_ui(self.engine.snapshot())
+        except Exception:
+            pass
+        if self.closing:
+            return
+        if not ok:
+            messagebox.showerror(APP_NAME, tr("Не удалось скачать обновление.\n%s",
+                                              "Could not download the update.\n%s") % err,
+                                 parent=self.root)
+            return
+        if messagebox.askyesno(APP_NAME,
+                               tr("Обновление %s загружено.\n\nЗакрыть приложение и запустить установщик?",
+                                  "Update %s has been downloaded.\n\nClose the app and start the installer?")
+                               % ver, parent=self.root):
+            self.quit_app(launch=dest)
+
     def _notify_calib(self, prev, stage):
         if prev == "charge" and stage == "discharge":
-            msg = "Батарея заряжена на 100%. Отключите зарядное устройство и разряжайте до 5–10%."
+            msg = tr("Батарея заряжена на 100%. Отключите зарядное устройство и разряжайте до 5–10%.",
+                     "Battery is charged to 100%. Unplug the charger and discharge to 5–10%.")
         elif prev == "discharge" and stage == "recharge":
-            msg = "Заряд низкий. Подключите зарядное устройство и зарядите до 100% без прерываний."
+            msg = tr("Заряд низкий. Подключите зарядное устройство и зарядите до 100% без прерываний.",
+                     "Charge is low. Plug in the charger and charge to 100% without interruptions.")
         elif prev == "recharge" and stage is None:
-            msg = "Калибровка завершена. Лимит заряда снова действует."
+            msg = tr("Калибровка завершена. Лимит заряда снова действует.",
+                     "Calibration complete. The charge limit is active again.")
         else:
             return
         if self.tray_icon is not None:
@@ -1538,7 +2186,8 @@ class App:
                 if jump_at and self.tray_icon is not None:
                     try:
                         self.tray_icon.notify(
-                            "Скачок заряда %d→%d%% — рекомендуется калибровка батареи"
+                            tr("Скачок заряда %d→%d%% — рекомендуется калибровка батареи",
+                               "Charge jump %d→%d%% — battery calibration recommended")
                             % (int(jump.get("from", 0)), int(jump.get("to", 0))), APP_NAME)
                     except Exception:
                         pass
@@ -1547,6 +2196,8 @@ class App:
                 self._update_details(snap)
             elif self.page == 2:
                 self._update_calib(snap)
+            elif self.page == 3:
+                self._update_hist(snap)
         finally:
             if not self.closing:
                 self.root.after(200, self._tick)
@@ -1559,18 +2210,55 @@ class App:
             return min(len(TAB_LABELS) - 1, max(0, int((x - TAB_X1) / w)))
         return -1
 
+    def _hit_lang(self, x, y):
+        if 710 <= y <= 732 and 540 <= x <= 602:
+            return "en" if x >= 574 else "ru"
+        return None
+
+    def _switch_lang(self, lang):
+        if lang not in ("ru", "en") or lang == _LANG:
+            return
+        try:
+            self.engine.set_lang_cfg(lang)
+        except Exception:
+            pass
+        set_lang(lang)
+        for idx, cv, fn in ((0, self.canvas, self._base_charge),
+                            (1, self.canvas_d, self._base_details),
+                            (2, self.canvas_c, self._base_calib),
+                            (3, self.canvas_h, self._base_hist)):
+            try:
+                cv.delete("all")
+            except Exception:
+                pass
+            self._make_page(idx, cv, fn)
+        if self.tray_icon is not None:
+            try:
+                self.tray_icon.update_menu()
+            except Exception:
+                pass
+        self._tray_key = None
+        snap = self.engine.snapshot()
+        self._update_ui(snap)
+        if self.page == 1:
+            self._update_details(snap)
+        elif self.page == 2:
+            self._update_calib(snap)
+        elif self.page == 3:
+            self._update_hist(snap)
+
     def switch_page(self, idx):
-        if idx == self.page or idx not in (0, 1, 2):
+        if idx == self.page or idx not in (0, 1, 2, 3):
             return
         self.page = idx
         for attr, canvas in (("_cursor", self.canvas), ("_d_cursor", self.canvas_d),
-                             ("_c_cursor", self.canvas_c)):
+                             ("_c_cursor", self.canvas_c), ("_h_cursor", self.canvas_h)):
             setattr(self, attr, "")
             try:
                 canvas.configure(cursor="")
             except Exception:
                 pass
-        for i, cv in ((0, self.canvas), (1, self.canvas_d), (2, self.canvas_c)):
+        for i, cv in ((0, self.canvas), (1, self.canvas_d), (2, self.canvas_c), (3, self.canvas_h)):
             if i == idx:
                 cv.place(x=0, y=0, width=self.W, height=self.H)
             else:
@@ -1582,6 +2270,8 @@ class App:
             self._update_details(snap)
         elif idx == 2:
             self._update_calib(snap)
+        elif idx == 3:
+            self._update_hist(snap)
         else:
             self._update_ui(snap)
 
@@ -1597,10 +2287,15 @@ class App:
         x1, y1, x2, y2 = REPORT_BTN
         return x1 <= x <= x2 and y1 <= y <= y2
 
+    def _hit_update_btn(self, x, y):
+        x1, y1, x2, y2 = UPDATE_BTN
+        return x1 <= x <= x2 and y1 <= y <= y2
+
     def on_motion_d(self, ev):
         x = ev.x / self.scale
         y = ev.y / self.scale
-        cur = "hand2" if (self._hit_tab(x, y) >= 0 or self._hit_report(x, y)) else ""
+        cur = "hand2" if (self._hit_tab(x, y) >= 0 or self._hit_report(x, y)
+                          or self._hit_update_btn(x, y) or self._hit_lang(x, y)) else ""
         self._set_cursor("_d_cursor", self.canvas_d, cur)
 
     def on_click_d(self, ev):
@@ -1610,8 +2305,14 @@ class App:
         if tab >= 0:
             self.switch_page(tab)
             return
+        lg = self._hit_lang(x, y)
+        if lg:
+            self._switch_lang(lg)
+            return
         if self._hit_report(x, y):
             self._open_report()
+        elif self._hit_update_btn(x, y):
+            self._check_updates(True)
 
     def _open_report(self):
         def work():
@@ -1640,7 +2341,7 @@ class App:
                 self.root.after_cancel(self._d_footer_job)
             except Exception:
                 pass
-        self._d_footer_msg = "Не удалось создать отчёт"
+        self._d_footer_msg = tr("Не удалось создать отчёт", "Failed to create the report")
         self._update_details(self.engine.snapshot())
 
         def restore():
@@ -1657,7 +2358,8 @@ class App:
     def on_motion_c(self, ev):
         x = ev.x / self.scale
         y = ev.y / self.scale
-        cur = "hand2" if (self._hit_tab(x, y) >= 0 or self._hit_cal_btn(x, y)) else ""
+        cur = "hand2" if (self._hit_tab(x, y) >= 0 or self._hit_cal_btn(x, y)
+                          or self._hit_lang(x, y)) else ""
         self._set_cursor("_c_cursor", self.canvas_c, cur)
 
     def on_click_c(self, ev):
@@ -1666,6 +2368,10 @@ class App:
         tab = self._hit_tab(x, y)
         if tab >= 0:
             self.switch_page(tab)
+            return
+        lg = self._hit_lang(x, y)
+        if lg:
+            self._switch_lang(lg)
             return
         if self._hit_cal_btn(x, y):
             snap = self.engine.snapshot()
@@ -1676,6 +2382,59 @@ class App:
             snap = self.engine.snapshot()
             self._calib_stage = (snap.get("calib") or {}).get("stage")
             self._update_calib(snap)
+
+    # ---------- вкладка «История» ----------
+
+    def _hit_export(self, x, y):
+        x1, y1, x2, y2 = HIST_EXPORT_BTN
+        return x1 <= x <= x2 and y1 <= y <= y2
+
+    def on_motion_h(self, ev):
+        x = ev.x / self.scale
+        y = ev.y / self.scale
+        cur = "hand2" if (self._hit_tab(x, y) >= 0 or self._hit_export(x, y)
+                          or self._hit_lang(x, y)) else ""
+        self._set_cursor("_h_cursor", self.canvas_h, cur)
+
+    def on_click_h(self, ev):
+        x = ev.x / self.scale
+        y = ev.y / self.scale
+        tab = self._hit_tab(x, y)
+        if tab >= 0:
+            self.switch_page(tab)
+            return
+        lg = self._hit_lang(x, y)
+        if lg:
+            self._switch_lang(lg)
+            return
+        if self._hit_export(x, y):
+            self._export_csv()
+
+    def _export_csv(self):
+        src = HISTORY_PATH
+        try:
+            has_data = os.path.exists(src) and os.path.getsize(src) > 0
+        except OSError:
+            has_data = False
+        if not has_data:
+            messagebox.showinfo(APP_NAME, tr("История пока пуста — записей нет.",
+                                             "History is empty — nothing to export."),
+                                parent=self.root)
+            return
+        path = filedialog.asksaveasfilename(
+            parent=self.root, title=tr("Экспорт истории", "Export history"),
+            defaultextension=".csv", initialfile="hp-charge-limit-history.csv",
+            filetypes=[("CSV", "*.csv"), ("*.*", "*.*")])
+        if not path:
+            return
+        try:
+            shutil.copyfile(src, path)
+            messagebox.showinfo(APP_NAME, tr("История экспортирована:\n%s", "History exported:\n%s") % path,
+                                parent=self.root)
+        except Exception as e:
+            messagebox.showerror(APP_NAME, tr("Не удалось сохранить файл.\n%s",
+                                              "Could not save the file.\n%s") % e,
+                                 parent=self.root)
 
     # ---------- ввод ----------
 
@@ -1709,7 +2468,7 @@ class App:
         if self._drag is not None or (not calib_active and self._hit_slider(x, y)):
             cur = "hand2"
         elif (self._hit_auto(x, y) or self._hit_traychk(x, y)
-              or self._hit_tab(x, y) >= 0):
+              or self._hit_tab(x, y) >= 0 or self._hit_lang(x, y)):
             cur = "hand2"
         elif not calib_active and (self._hit_toggle(x, y) or self._hit_row(x, y) >= 0):
             cur = "hand2"
@@ -1721,6 +2480,10 @@ class App:
         tab = self._hit_tab(x, y)
         if tab >= 0:
             self.switch_page(tab)
+            return
+        lg = self._hit_lang(x, y)
+        if lg:
+            self._switch_lang(lg)
             return
         snap = self.engine.snapshot()
         calib_active = snap.get("calib") is not None
@@ -1825,7 +2588,7 @@ class App:
                     return
                 self._redraw_charge()
                 if not ok:
-                    self._flash_footer("Не удалось изменить автозапуск")
+                    self._flash_footer(tr("Не удалось изменить автозапуск", "Failed to change autostart"))
             try:
                 self.root.after(0, done)
             except Exception:
@@ -1849,6 +2612,11 @@ class App:
 
 
 def main():
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+            set_lang(json.load(f).get("lang", "ru"))
+    except Exception:
+        pass
     if not acquire_single_instance():
         focus_existing()
         return
@@ -1858,7 +2626,8 @@ def main():
             return
         root = tk.Tk()
         root.withdraw()
-        messagebox.showerror(APP_NAME, "Для управления зарядом нужны права администратора.")
+        messagebox.showerror(APP_NAME, tr("Для управления зарядом нужны права администратора.",
+                                          "Administrator rights are required to control charging."))
         return
     start_hidden = "--minimized" in sys.argv[1:]
     try:
@@ -1866,7 +2635,8 @@ def main():
     except Exception as e:
         root = tk.Tk()
         root.withdraw()
-        messagebox.showerror(APP_NAME, "Не удалось подключиться к HP WMI (hpqBIntM).\n%s" % e)
+        messagebox.showerror(APP_NAME, tr("Не удалось подключиться к HP WMI (hpqBIntM).\n%s",
+                                          "Failed to connect to HP WMI (hpqBIntM).\n%s") % e)
         return
     engine = Engine(bridge)
     engine.start()

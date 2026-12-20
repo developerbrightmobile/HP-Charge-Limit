@@ -1,7 +1,7 @@
 ; HP Charge Limit - Inno Setup script (Inno Setup 6.3+)
 
 #define MyAppName "HP Charge Limit"
-#define MyAppVersion "4.2"
+#define MyAppVersion "5.0"
 #define MyAppPublisher "HP Charge Limit"
 #define MyAppExeName "HP Charge Limit.exe"
 
@@ -11,7 +11,7 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-VersionInfoVersion=4.2.0.0
+VersionInfoVersion=5.0.0.0
 VersionInfoDescription=HP Charge Limit Setup
 VersionInfoProductName={#MyAppName}
 DefaultDirName={autopf}\{#MyAppName}
@@ -31,6 +31,7 @@ SolidCompression=yes
 WizardStyle=modern
 
 [Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Tasks]
@@ -53,6 +54,7 @@ Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Fil
 
 [UninstallDelete]
 Type: files; Name: "{app}\settings.json"
+Type: files; Name: "{app}\history.csv"
 Type: dirifempty; Name: "{app}"
 
 [Code]
