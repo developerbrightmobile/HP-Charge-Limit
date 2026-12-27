@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://developerbrightmobile.github.io/HP-Charge-Limit/sitemap.xml

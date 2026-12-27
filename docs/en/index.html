@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HP Charge Limit — limit HP laptop battery charge on Windows</title>
+<meta name="description" content="Free Windows 10/11 tray utility that limits HP laptop battery charge via HP WMI (hpqBIntM): presets 79/75% and 60/55%, charge badge in the tray, autostart, battery details, calibration, history. Open source, tested on HP 255 G8.">
+<link rel="canonical" href="https://developerbrightmobile.github.io/HP-Charge-Limit/en/">
+<link rel="alternate" hreflang="ru" href="https://developerbrightmobile.github.io/HP-Charge-Limit/">
+<link rel="alternate" hreflang="en" href="https://developerbrightmobile.github.io/HP-Charge-Limit/en/">
+<link rel="alternate" hreflang="x-default" href="https://developerbrightmobile.github.io/HP-Charge-Limit/">
+<meta name="theme-color" content="#0a0b0e">
+<!-- Google Search Console: paste the verification meta tag here <meta name="google-site-verification" content="..."> -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="HP Charge Limit">
+<meta property="og:title" content="HP Charge Limit — limit HP laptop battery charge on Windows">
+<meta property="og:description" content="Free Windows 10/11 tray utility that limits HP laptop battery charge via HP WMI — 79/75% by default, tray badge, autostart, calibration, history. Tested on HP 255 G8.">
+<meta property="og:url" content="https://developerbrightmobile.github.io/HP-Charge-Limit/en/">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="ru_RU">
+<meta property="og:image" content="https://developerbrightmobile.github.io/HP-Charge-Limit/screenshots/en/main.png">
+<meta property="og:image:width" content="1240">
+<meta property="og:image:height" content="1476">
+<meta property="og:image:alt" content="HP Charge Limit main tab: charge limit presets 79/75% and 60/55%">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="HP Charge Limit — limit HP laptop battery charge on Windows">
+<meta name="twitter:description" content="Free Windows 10/11 utility: HP battery charge limit via WMI, tray badge, autostart, calibration, history.">
+<meta name="twitter:image" content="https://developerbrightmobile.github.io/HP-Charge-Limit/screenshots/en/main.png">
+<style>
+:root{--bg:#0a0b0e;--card:#16181d;--border:#23262e;--text:#f2f4f8;--muted:#9aa1ae;--accent:#3d8bff;--good:#34d399}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.6 system-ui,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--text)}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.wrap{max-width:980px;margin:0 auto;padding:0 20px}
+header.site{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:18px 0;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.brand{font-weight:700;font-size:18px;color:var(--text)}
+nav a{margin-left:16px;color:var(--muted);font-size:14px}
+nav a:hover{color:var(--text)}
+.hero{padding:56px 0 32px;text-align:center}
+.hero h1{font-size:42px;line-height:1.12;margin:0 0 12px}
+.hero .lead{color:var(--muted);max-width:700px;margin:0 auto 26px}
+.btns{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+.btn{display:inline-block;padding:12px 22px;border-radius:10px;font-weight:600}
+.btn-primary{background:var(--accent);color:#fff}
+.btn-primary:hover{background:#5a9cff;text-decoration:none}
+.btn-ghost{border:1px solid var(--border);color:var(--text);background:var(--card)}
+.meta{margin-top:14px;color:var(--muted);font-size:14px}
+figure{margin:0}
+figure img{width:100%;height:auto;border-radius:14px;border:1px solid var(--border);display:block}
+.shot-main{max-width:330px;margin:30px auto 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px}
+main section{padding:36px 0;border-top:1px solid var(--border)}
+h2{font-size:26px;margin:0 0 18px}
+ul.features{list-style:none;padding:0;margin:0;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+ul.features li{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px 16px;color:var(--muted);font-size:15px}
+ul.features b{display:block;color:var(--text);margin-bottom:4px}
+.steps{color:var(--muted);max-width:760px}
+.steps code{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:1px 6px;font-size:14px;color:var(--text)}
+.faq details{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px 18px;margin-bottom:10px}
+.faq summary{cursor:pointer;font-weight:600;color:var(--text)}
+.faq details p{color:var(--muted);margin:10px 0 0}
+footer{color:var(--muted);font-size:14px;padding:28px 0 40px;border-top:1px solid var(--border);text-align:center}
+footer a{margin:0 8px}
+</style>
+</head>
+<body>
+<header class="site wrap">
+  <a class="brand" href="./">HP Charge Limit</a>
+  <nav aria-label="Navigation">
+    <a href="#features">Features</a>
+    <a href="#how">How it works</a>
+    <a href="#faq">FAQ</a>
+    <a href="https://github.com/developerbrightmobile/HP-Charge-Limit">GitHub</a>
+    <a href="../" hreflang="ru" lang="ru">RU</a>
+  </nav>
+</header>
+
+<main class="wrap">
+  <section class="hero" style="border-top:0">
+    <h1>HP Charge Limit</h1>
+    <p class="lead">Free Windows 10/11 utility that limits laptop battery charge on HP laptops through the native HP BIOS WMI interface (<code>root\WMI</code> → <code>hpqBIntM</code>): it stops charging at a chosen percentage and resumes when the charge drops below a second threshold. Extends battery life when the laptop mostly runs on AC power.</p>
+    <div class="btns">
+      <a class="btn btn-primary" href="https://github.com/developerbrightmobile/HP-Charge-Limit/releases/latest">Download for Windows</a>
+      <a class="btn btn-ghost" href="https://github.com/developerbrightmobile/HP-Charge-Limit">Source code on GitHub</a>
+    </div>
+    <p class="meta">Windows 10/11 x64 · version 5.3.1 · Apache 2.0 · tested on HP 255 G8 (Insyde F.27 BIOS)</p>
+    <figure class="shot-main">
+      <img src="../screenshots/en/main.png" width="1240" height="1476" alt="HP Charge Limit main tab: charge limit presets 79/75% and 60/55% on an HP 255 G8">
+    </figure>
+  </section>
+
+  <section id="features">
+    <h2>Features</h2>
+    <ul class="features">
+      <li><b>Charge limit with hysteresis</b>Charging stops at the upper threshold (BIOS Inhibit mode) and resumes below the lower one.</li>
+      <li><b>Presets</b>Full charge 100%, Balanced 79/75%, Maximum health 60/55%, Custom 50–95%.</li>
+      <li><b>Tray badge with live charge</b>A rounded badge in the status color with large dark digits: green — limit active, yellow — charging, blue — full, red — attention needed, light gray — on battery.</li>
+      <li><b>Russian and English UI</b>RU | EN switcher; the choice is saved in <code>settings.json</code>.</li>
+      <li><b>Run at Windows startup</b>Task Scheduler task with administrator rights, starts minimized to the tray.</li>
+      <li><b>Battery details</b>Name, serial number, design and full charge capacity, wear, voltage, power, cycle count, Windows battery report.</li>
+      <li><b>History and graphs</b>Samples every 5 minutes: equivalent cycles, discharged energy, 24-hour charge chart, weekly wear chart, CSV export.</li>
+      <li><b>Calibration</b>Step-by-step full-cycle wizard 100% → 5–10% → 100% with reminders on charge jumps and every 90 days.</li>
+      <li><b>Self-updates</b>Checks GitHub Releases; small fixes are installed without downloading the setup (~120 KB).</li>
+    </ul>
+  </section>
+
+  <section id="shots">
+    <h2>Screenshots</h2>
+    <div class="grid">
+      <figure>
+        <img src="../screenshots/en/details.png" width="1240" height="1476" loading="lazy" alt="Details tab: battery capacity, wear, voltage, power and cycle count of an HP 255 G8">
+      </figure>
+      <figure>
+        <img src="../screenshots/en/calibration.png" width="1240" height="1476" loading="lazy" alt="Battery calibration wizard: 100%, 5–10% and back to 100%">
+      </figure>
+      <figure>
+        <img src="../screenshots/en/history.png" width="1240" height="1476" loading="lazy" alt="History tab: equivalent cycles, discharged energy, charge and wear charts">
+      </figure>
+    </div>
+  </section>
+
+  <section id="how">
+    <h2>How it works</h2>
+    <div class="steps">
+      <p>HP laptops control the charge mode with command <code>0x2B</code> (SECU) through the WMI class <code>hpqBIntM</code>: <code>hpqBIOSInt0</code>, command 2, data <code>00 05 00 00</code> — <b>Inhibit</b> (charging stopped), <code>00 00 00 00</code> — <b>Auto</b> (normal charging). The app reads the charge every 0.6 s and switches the mode by the thresholds.</p>
+      <p>Inhibit does not survive a full power-off, so the app re-applies the limit on every Windows startup. To install, download <code>HP Charge Limit Setup 5.3.1.exe</code> from the Releases page and run it (administrator rights required).</p>
+    </div>
+  </section>
+
+  <section id="faq">
+    <h2>FAQ</h2>
+    <div class="faq">
+      <details>
+        <summary>How do I limit battery charge on an HP 255 G8 on Windows?</summary>
+        <p>Download HP Charge Limit Setup 5.3.1.exe from the Releases page (administrator rights required), run it and pick a preset: Balanced (79/75%) or Maximum health (60/55%). The app stays in the tray and keeps the charge within the thresholds: it stops charging at the upper one and resumes below the lower one.</p>
+      </details>
+      <details>
+        <summary>Which HP laptops are supported?</summary>
+        <p>Any HP laptop that exposes the hpqBIntM WMI class with command 0x2B (root\WMI). Tested on HP 255 G8 with Insyde F.27 BIOS; other models depend on their firmware.</p>
+      </details>
+      <details>
+        <summary>Why does the battery charge to 100% again after a full power-off?</summary>
+        <p>The BIOS Inhibit mode does not survive a full power-off, so the app re-applies the limit on every Windows startup.</p>
+      </details>
+      <details>
+        <summary>Is it free? Do I need HP Power Manager or HP Battery Health Manager?</summary>
+        <p>No. The app is free and open source (Apache 2.0) and talks to the native HP WMI interface directly — no extra HP tools required.</p>
+      </details>
+      <details>
+        <summary>How do I update the app?</summary>
+        <p>The app checks GitHub Releases on startup and via the Check for updates button. Small fixes (5.3.x patches) are installed without downloading the installer — only the ~120 KB source is fetched.</p>
+      </details>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a href="https://github.com/developerbrightmobile/HP-Charge-Limit">GitHub</a>
+    <a href="https://github.com/developerbrightmobile/HP-Charge-Limit/releases">Releases</a>
+    <a href="https://github.com/developerbrightmobile/HP-Charge-Limit/blob/main/README.md">README (RU)</a>
+    <a href="https://github.com/developerbrightmobile/HP-Charge-Limit/blob/main/README.en.md">README (EN)</a>
+    <p>HP Charge Limit · Apache License 2.0</p>
+  </div>
+</footer>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "HP Charge Limit",
+  "url": "https://developerbrightmobile.github.io/HP-Charge-Limit/en/",
+  "description": "Windows 10/11 tray utility that limits HP laptop battery charge through the native HP WMI interface (hpqBIntM).",
+  "applicationCategory": "UtilitiesApplication",
+  "operatingSystem": "Windows 10, Windows 11",
+  "softwareVersion": "5.3.1",
+  "datePublished": "2026-12-20",
+  "license": "https://www.apache.org/licenses/LICENSE-2.0",
+  "codeRepository": "https://github.com/developerbrightmobile/HP-Charge-Limit",
+  "downloadUrl": "https://github.com/developerbrightmobile/HP-Charge-Limit/releases/latest",
+  "screenshot": [
+    "https://developerbrightmobile.github.io/HP-Charge-Limit/screenshots/en/main.png",
+    "https://developerbrightmobile.github.io/HP-Charge-Limit/screenshots/en/details.png",
+    "https://developerbrightmobile.github.io/HP-Charge-Limit/screenshots/en/calibration.png",
+    "https://developerbrightmobile.github.io/HP-Charge-Limit/screenshots/en/history.png"
+  ],
+  "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+  "author": {"@type": "Organization", "name": "developerbrightmobile", "url": "https://github.com/developerbrightmobile"}
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "How do I limit battery charge on an HP 255 G8 on Windows?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Download HP Charge Limit Setup 5.3.1.exe from the Releases page (administrator rights required), run it and pick a preset: Balanced (79/75%) or Maximum health (60/55%). The app stays in the tray and keeps the charge within the thresholds: it stops charging at the upper one and resumes below the lower one."}
+    },
+    {
+      "@type": "Question",
+      "name": "Which HP laptops are supported?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Any HP laptop that exposes the hpqBIntM WMI class with command 0x2B (root\\WMI). Tested on HP 255 G8 with Insyde F.27 BIOS; other models depend on their firmware."}
+    },
+    {
+      "@type": "Question",
+      "name": "Why does the battery charge to 100% again after a full power-off?",
+      "acceptedAnswer": {"@type": "Answer", "text": "The BIOS Inhibit mode does not survive a full power-off, so the app re-applies the limit on every Windows startup."}
+    },
+    {
+      "@type": "Question",
+      "name": "Is it free? Do I need HP Power Manager or HP Battery Health Manager?",
+      "acceptedAnswer": {"@type": "Answer", "text": "No. The app is free and open source (Apache 2.0) and talks to the native HP WMI interface directly — no extra HP tools required."}
+    },
+    {
+      "@type": "Question",
+      "name": "How do I update the app?",
+      "acceptedAnswer": {"@type": "Answer", "text": "The app checks GitHub Releases on startup and via the Check for updates button. Small fixes (5.3.x patches) are installed without downloading the installer — only the ~120 KB source is fetched."}
+    }
+  ]
+}
+</script>
+</body>
+</html>

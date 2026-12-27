@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HP Charge Limit — ограничение заряда батареи ноутбуков HP на Windows</title>
+<meta name="description" content="Бесплатная утилита для Windows 10/11: ограничение заряда батареи ноутбуков HP через HP WMI (hpqBIntM). Пресеты 79/75 и 60/55 %, значок в трее с процентом, автозапуск, детали батареи, калибровка, история. Открытый исходный код, проверено на HP 255 G8.">
+<link rel="canonical" href="https://developerbrightmobile.github.io/HP-Charge-Limit/">
+<link rel="alternate" hreflang="ru" href="https://developerbrightmobile.github.io/HP-Charge-Limit/">
+<link rel="alternate" hreflang="en" href="https://developerbrightmobile.github.io/HP-Charge-Limit/en/">
+<link rel="alternate" hreflang="x-default" href="https://developerbrightmobile.github.io/HP-Charge-Limit/">
+<meta name="theme-color" content="#0a0b0e">
+<!-- Google Search Console: вставьте сюда мета-тег подтверждения <meta name="google-site-verification" content="..."> -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="HP Charge Limit">
+<meta property="og:title" content="HP Charge Limit — ограничение заряда батареи ноутбуков HP на Windows">
+<meta property="og:description" content="Бесплатная утилита для Windows 10/11: лимит заряда батареи HP через HP WMI — 79/75 по умолчанию, трей, автозапуск, калибровка, история. Проверено на HP 255 G8.">
+<meta property="og:url" content="https://developerbrightmobile.github.io/HP-Charge-Limit/">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:image" content="https://developerbrightmobile.github.io/HP-Charge-Limit/screenshots/main.png">
+<meta property="og:image:width" content="1240">
+<meta property="og:image:height" content="1476">
+<meta property="og:image:alt" content="Главная вкладка HP Charge Limit: пресеты лимита заряда 79/75 % и 60/55 %">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="HP Charge Limit — лимит заряда батареи ноутбуков HP (Windows)">
+<meta name="twitter:description" content="Бесплатная утилита для Windows 10/11: лимит заряда HP через WMI, трей, автозапуск, калибровка, история.">
+<meta name="twitter:image" content="https://developerbrightmobile.github.io/HP-Charge-Limit/screenshots/main.png">
+<style>
+:root{--bg:#0a0b0e;--card:#16181d;--border:#23262e;--text:#f2f4f8;--muted:#9aa1ae;--accent:#3d8bff;--good:#34d399}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.6 system-ui,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--text)}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.wrap{max-width:980px;margin:0 auto;padding:0 20px}
+header.site{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:18px 0;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.brand{font-weight:700;font-size:18px;color:var(--text)}
+nav a{margin-left:16px;color:var(--muted);font-size:14px}
+nav a:hover{color:var(--text)}
+.hero{padding:56px 0 32px;text-align:center}
+.hero h1{font-size:42px;line-height:1.12;margin:0 0 12px}
+.hero .lead{color:var(--muted);max-width:700px;margin:0 auto 26px}
+.btns{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+.btn{display:inline-block;padding:12px 22px;border-radius:10px;font-weight:600}
+.btn-primary{background:var(--accent);color:#fff}
+.btn-primary:hover{background:#5a9cff;text-decoration:none}
+.btn-ghost{border:1px solid var(--border);color:var(--text);background:var(--card)}
+.meta{margin-top:14px;color:var(--muted);font-size:14px}
+figure{margin:0}
+figure img{width:100%;height:auto;border-radius:14px;border:1px solid var(--border);display:block}
+.shot-main{max-width:330px;margin:30px auto 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px}
+main section{padding:36px 0;border-top:1px solid var(--border)}
+h2{font-size:26px;margin:0 0 18px}
+ul.features{list-style:none;padding:0;margin:0;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+ul.features li{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px 16px;color:var(--muted);font-size:15px}
+ul.features b{display:block;color:var(--text);margin-bottom:4px}
+.steps{color:var(--muted);max-width:760px}
+.steps code{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:1px 6px;font-size:14px;color:var(--text)}
+.faq details{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px 18px;margin-bottom:10px}
+.faq summary{cursor:pointer;font-weight:600;color:var(--text)}
+.faq details p{color:var(--muted);margin:10px 0 0}
+footer{color:var(--muted);font-size:14px;padding:28px 0 40px;border-top:1px solid var(--border);text-align:center}
+footer a{margin:0 8px}
+</style>
+</head>
+<body>
+<header class="site wrap">
+  <a class="brand" href="./">HP Charge Limit</a>
+  <nav aria-label="Навигация">
+    <a href="#features">Возможности</a>
+    <a href="#how">Как работает</a>
+    <a href="#faq">Вопросы</a>
+    <a href="https://github.com/developerbrightmobile/HP-Charge-Limit">GitHub</a>
+    <a href="en/" hreflang="en" lang="en">EN</a>
+  </nav>
+</header>
+
+<main class="wrap">
+  <section class="hero" style="border-top:0">
+    <h1>HP Charge Limit</h1>
+    <p class="lead">Бесплатная утилита для Windows 10/11, которая ограничивает заряд батареи ноутбуков HP через штатный интерфейс HP WMI (<code>root\WMI</code> → <code>hpqBIntM</code>): останавливает зарядку на выбранном пороге и возобновляет при снижении ниже второго. Помогает продлить срок службы аккумулятора, когда ноутбук работает от сети.</p>
+    <div class="btns">
+      <a class="btn btn-primary" href="https://github.com/developerbrightmobile/HP-Charge-Limit/releases/latest">Скачать для Windows</a>
+      <a class="btn btn-ghost" href="https://github.com/developerbrightmobile/HP-Charge-Limit">Исходный код на GitHub</a>
+    </div>
+    <p class="meta">Windows 10/11 x64 · версия 5.3.1 · Apache 2.0 · проверено на HP 255 G8 (BIOS Insyde F.27)</p>
+    <figure class="shot-main">
+      <img src="screenshots/main.png" width="1240" height="1476" alt="Главная вкладка HP Charge Limit: пресеты лимита заряда 79/75 % и 60/55 % на ноутбуке HP 255 G8">
+    </figure>
+  </section>
+
+  <section id="features">
+    <h2>Возможности</h2>
+    <ul class="features">
+      <li><b>Лимит заряда с гистерезисом</b>Заряд останавливается на верхнем пороге (режим BIOS Inhibit) и возобновляется, когда падает ниже нижнего.</li>
+      <li><b>Пресеты</b>«Полный заряд» 100 %, «Сбалансированный» 79/75 %, «Максимум здоровья» 60/55 %, «Свои настройки» 50–95 %.</li>
+      <li><b>Значок в трее с процентом</b>Скруглённая плашка цвета статуса с крупными цифрами: зелёная — лимит активен, жёлтая — идёт зарядка, голубая — полный заряд, красная — внимание, светло-серая — от батареи.</li>
+      <li><b>Русский и английский интерфейс</b>Переключатель RU | EN, выбор сохраняется в <code>settings.json</code>.</li>
+      <li><b>Автозапуск при входе в Windows</b>Задача планировщика с правами администратора, старт свёрнутым в трей.</li>
+      <li><b>Детали батареи</b>Название, серийный номер, заявленная и максимальная ёмкость, износ, напряжение, мощность, счётчик циклов, отчёт батареи Windows.</li>
+      <li><b>История и графики</b>Замеры каждые 5 минут: эквивалентные циклы, разряженная энергия, графики заряда за сутки и износа по неделям, экспорт CSV.</li>
+      <li><b>Калибровка</b>Пошаговый мастер полного цикла 100 % → 5–10 % → 100 % с напоминаниями при скачках заряда и раз в 90 дней.</li>
+      <li><b>Автообновление</b>Проверка GitHub Releases; мелкие исправления ставятся без скачивания установщика (~120 КБ).</li>
+    </ul>
+  </section>
+
+  <section id="shots">
+    <h2>Скриншоты</h2>
+    <div class="grid">
+      <figure>
+        <img src="screenshots/details.png" width="1240" height="1476" loading="lazy" alt="Вкладка «Детали»: ёмкость батареи, износ, напряжение, мощность и счётчик циклов HP 255 G8">
+      </figure>
+      <figure>
+        <img src="screenshots/calibration.png" width="1240" height="1476" loading="lazy" alt="Мастер калибровки батареи: этапы 100 %, 5–10 %, снова 100 %">
+      </figure>
+      <figure>
+        <img src="screenshots/history.png" width="1240" height="1476" loading="lazy" alt="Вкладка «История»: эквивалентные циклы, разряженная энергия, графики заряда и износа">
+      </figure>
+    </div>
+  </section>
+
+  <section id="how">
+    <h2>Как это работает</h2>
+    <div class="steps">
+      <p>Ноутбуки HP управляют режимом заряда командой <code>0x2B</code> (SECU) через WMI-класс <code>hpqBIntM</code>: <code>hpqBIOSInt0</code>, команда 2, данные <code>00 05 00 00</code> — <b>Inhibit</b> (зарядка остановлена), <code>00 00 00 00</code> — <b>Auto</b> (обычная зарядка). Приложение опрашивает заряд каждые 0,6 с и само переключает режим по порогам.</p>
+      <p>Режим Inhibit сбрасывается при полном выключении ноутбука, поэтому приложение заново применяет лимит при каждом запуске Windows. Установка: скачайте <code>HP Charge Limit Setup 5.3.1.exe</code> со страницы релизов и запустите (нужны права администратора).</p>
+    </div>
+  </section>
+
+  <section id="faq">
+    <h2>Частые вопросы</h2>
+    <div class="faq">
+      <details>
+        <summary>Как ограничить заряд батареи ноутбука HP 255 G8 на Windows?</summary>
+        <p>Скачайте установщик HP Charge Limit Setup 5.3.1.exe со страницы релизов (нужны права администратора), запустите его и выберите пресет: «Сбалансированный» (79/75 %) или «Максимум здоровья» (60/55 %). Приложение остаётся в трее и следит за зарядом: останавливает зарядку при достижении верхнего порога и возобновляет при снижении ниже нижнего.</p>
+      </details>
+      <details>
+        <summary>Какие ноутбуки HP поддерживаются?</summary>
+        <p>Любые HP, где доступен WMI-класс hpqBIntM с командой 0x2B (root\WMI). Проверено на HP 255 G8 с BIOS Insyde F.27; на других моделях работоспособность зависит от прошивки.</p>
+      </details>
+      <details>
+        <summary>Почему после полного выключения ноутбука батарея снова заряжается до 100 %?</summary>
+        <p>Режим Inhibit в прошивке HP сбрасывается при полном выключении питания, поэтому приложение заново применяет лимит при каждом запуске Windows.</p>
+      </details>
+      <details>
+        <summary>Это платно? Нужны ли HP Power Manager или HP Battery Health Manager?</summary>
+        <p>Нет. Приложение бесплатное, с открытым исходным кодом (Apache 2.0), и использует штатный интерфейс HP WMI — никаких дополнительных утилит HP устанавливать не нужно.</p>
+      </details>
+      <details>
+        <summary>Как обновлять приложение?</summary>
+        <p>Приложение само проверяет GitHub Releases при запуске и по кнопке «Проверить обновления». Мелкие исправления (патчи 5.3.x) ставятся без скачивания установщика — загружается только исходник ~120 КБ.</p>
+      </details>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a href="https://github.com/developerbrightmobile/HP-Charge-Limit">GitHub</a>
+    <a href="https://github.com/developerbrightmobile/HP-Charge-Limit/releases">Релизы</a>
+    <a href="https://github.com/developerbrightmobile/HP-Charge-Limit/blob/main/README.md">README (RU)</a>
+    <a href="https://github.com/developerbrightmobile/HP-Charge-Limit/blob/main/README.en.md">README (EN)</a>
+    <p>HP Charge Limit · Apache License 2.0</p>
+  </div>
+</footer>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "HP Charge Limit",
+  "url": "https://developerbrightmobile.github.io/HP-Charge-Limit/",
+  "description": "Windows 10/11 tray utility that limits HP laptop battery charge through the native HP WMI interface (hpqBIntM).",
+  "applicationCategory": "UtilitiesApplication",
+  "operatingSystem": "Windows 10, Windows 11",
+  "softwareVersion": "5.3.1",
+  "datePublished": "2026-12-20",
+  "license": "https://www.apache.org/licenses/LICENSE-2.0",
+  "codeRepository": "https://github.com/developerbrightmobile/HP-Charge-Limit",
+  "downloadUrl": "https://github.com/developerbrightmobile/HP-Charge-Limit/releases/latest",
+  "screenshot": [
+    "https://developerbrightmobile.github.io/HP-Charge-Limit/screenshots/main.png",
+    "https://developerbrightmobile.github.io/HP-Charge-Limit/screenshots/details.png",
+    "https://developerbrightmobile.github.io/HP-Charge-Limit/screenshots/calibration.png",
+    "https://developerbrightmobile.github.io/HP-Charge-Limit/screenshots/history.png"
+  ],
+  "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+  "author": {"@type": "Organization", "name": "developerbrightmobile", "url": "https://github.com/developerbrightmobile"}
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Как ограничить заряд батареи ноутбука HP 255 G8 на Windows?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Скачайте установщик HP Charge Limit Setup 5.3.1.exe со страницы релизов (нужны права администратора), запустите его и выберите пресет: «Сбалансированный» (79/75 %) или «Максимум здоровья» (60/55 %). Приложение остаётся в трее и следит за зарядом: останавливает зарядку при достижении верхнего порога и возобновляет при снижении ниже нижнего."}
+    },
+    {
+      "@type": "Question",
+      "name": "Какие ноутбуки HP поддерживаются?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Любые HP, где доступен WMI-класс hpqBIntM с командой 0x2B (root\\WMI). Проверено на HP 255 G8 с BIOS Insyde F.27; на других моделях работоспособность зависит от прошивки."}
+    },
+    {
+      "@type": "Question",
+      "name": "Почему после полного выключения ноутбука батарея снова заряжается до 100 %?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Режим Inhibit в прошивке HP сбрасывается при полном выключении питания, поэтому приложение заново применяет лимит при каждом запуске Windows."}
+    },
+    {
+      "@type": "Question",
+      "name": "Это платно? Нужны ли HP Power Manager или HP Battery Health Manager?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Нет. Приложение бесплатное, с открытым исходным кодом (Apache 2.0), и использует штатный интерфейс HP WMI — никаких дополнительных утилит HP устанавливать не нужно."}
+    },
+    {
+      "@type": "Question",
+      "name": "Как обновлять приложение?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Приложение само проверяет GitHub Releases при запуске и по кнопке «Проверить обновления». Мелкие исправления (патчи 5.3.x) ставятся без скачивания установщика — загружается только исходник ~120 КБ."}
+    }
+  ]
+}
+</script>
+</body>
+</html>

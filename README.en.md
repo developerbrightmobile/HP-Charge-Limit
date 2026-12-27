@@ -2,7 +2,7 @@
 
 # HP Charge Limit
 
-A Windows utility that limits laptop battery charge on HP laptops through the native HP BIOS WMI interface (`root\WMI` → `hpqBIntM`): it stops charging at a chosen percentage and resumes when the charge drops below a second threshold. Helps extend battery life when the laptop mostly runs on AC power.
+A Windows utility that limits laptop battery charge on HP laptops through the native HP BIOS WMI interface (`root\WMI` → `hpqBIntM`): it stops charging at a chosen percentage and resumes when the charge drops below a second threshold. Helps extend battery life when the laptop mostly runs on AC power. Project page: [developerbrightmobile.github.io/HP-Charge-Limit/en](https://developerbrightmobile.github.io/HP-Charge-Limit/en/).
 
 ## Features
 
@@ -21,9 +21,9 @@ A Windows utility that limits laptop battery charge on HP laptops through the na
 
 | Charge | Details |
 | --- | --- |
-| ![Charge](docs/screenshots/en/main.png) | ![Details](docs/screenshots/en/details.png) |
+| ![HP Charge Limit main tab: charge limit presets 79/75% and 60/55%](docs/screenshots/en/main.png) | ![Details tab: battery capacity, wear, voltage, power and cycle count](docs/screenshots/en/details.png) |
 | **Calibration** | **History** |
-| ![Calibration](docs/screenshots/en/calibration.png) | ![History](docs/screenshots/en/history.png) |
+| ![Battery calibration wizard: 100% → 5–10% → 100%](docs/screenshots/en/calibration.png) | ![History tab: equivalent cycles, charge and wear charts](docs/screenshots/en/history.png) |
 
 ## Installation
 
@@ -55,6 +55,23 @@ The background `Engine` thread reads the charge percentage every 0.6 s (`root\WM
 **Updates.** A request to `https://api.github.com/repos/developerbrightmobile/HP-Charge-Limit/releases/latest`; versions are compared as numeric tuples. If the release is a patch for the current version (same major.minor, e.g. 5.3 → 5.3.1) and provides a `.pyw` source asset, the app offers to download just that file (~120 KB): it is validated (size, syntax, version match) and saved to `%LOCALAPPDATA%\HP Charge Limit\hotfix\hp_charge_limit.pyw`, and on restart (or the next launch) the exe runs this updated source instead of the built-in one. If the fix fails to start, it is removed, the error is written to `hotfix-error.log` next to it, and the app starts on the built-in code. For new features and major versions the installer is downloaded: it is looked up among the release assets by "Setup" in the name and the `.exe` extension, downloaded to a temporary folder with progress shown in the tray tooltip, after which the app closes and launches it.
 
 WMI calls are performed by the PowerShell script `src/wmi_worker.ps1`, launched by the app.
+
+## FAQ
+
+**How do I limit battery charge on an HP 255 G8 on Windows?**
+Download HP Charge Limit Setup 5.3.1.exe from the [Releases](../../releases) page (administrator rights required), run it and pick a preset: Balanced (79/75%) or Maximum health (60/55%). The app stays in the tray and keeps the charge within the thresholds: it stops charging at the upper one and resumes below the lower one.
+
+**Which HP laptops are supported?**
+Any HP laptop that exposes the `hpqBIntM` WMI class with command `0x2B` (`root\WMI`). Tested on HP 255 G8 with Insyde F.27 BIOS; other models depend on their firmware.
+
+**Why does the battery charge to 100% again after a full power-off?**
+The BIOS Inhibit mode does not survive a full power-off, so the app re-applies the limit on every Windows startup.
+
+**Is it free? Do I need HP Power Manager or HP Battery Health Manager?**
+No. The app is free and open source (Apache 2.0) and talks to the native HP WMI interface directly — no extra HP tools required.
+
+**How do I update the app?**
+The app checks GitHub Releases on startup and via the Check for updates button. Small fixes (5.3.x patches) are installed without downloading the installer — only the ~120 KB source is fetched.
 
 ## Building from source
 
